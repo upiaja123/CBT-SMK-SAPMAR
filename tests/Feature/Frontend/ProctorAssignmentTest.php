@@ -94,13 +94,14 @@ class ProctorAssignmentTest extends TestCase
     {
         $kurikulum = User::factory()->create();
         $kurikulum->assignRole('kurikulum');
-        $kurikulum->givePermissionTo('exams.monitor'); // RolePermissionSeeder actually gives them everything already
+        $kurikulum->givePermissionTo('exams.monitor');
 
         $exam = Exam::factory()->create();
 
+        // Kurikulum is restricted from monitoring & proctoring (only Admin and assigned Proctor allowed)
         $response = $this->actingAs($kurikulum)->getJson("/exams/{$exam->id}/monitoring");
-        $response->assertStatus(200);
-        $this->assertTrue($this->simulateChannelAuth($kurikulum, 'private-exam.' . $exam->id . '.monitoring'));
+        $response->assertStatus(403);
+        $this->assertFalse($this->simulateChannelAuth($kurikulum, 'private-exam.' . $exam->id . '.monitoring'));
     }
 
     public function test_teacher_owner_can_monitor_own_exam_and_unrelated_cannot()
@@ -113,10 +114,10 @@ class ProctorAssignmentTest extends TestCase
         
         $exam = Exam::factory()->create(['created_by' => $owner->id]);
         
-        // Owner
+        // Both owner and unrelated teacher are blocked from monitoring (Admin & assigned Proctor only)
         $response = $this->actingAs($owner)->getJson("/exams/{$exam->id}/monitoring");
-        $response->assertStatus(200);
-        $this->assertTrue($this->simulateChannelAuth($owner, 'private-exam.' . $exam->id . '.monitoring'));
+        $response->assertStatus(403);
+        $this->assertFalse($this->simulateChannelAuth($owner, 'private-exam.' . $exam->id . '.monitoring'));
 
         // Unrelated
         $response = $this->actingAs($unrelated)->getJson("/exams/{$exam->id}/monitoring");
@@ -167,8 +168,11 @@ class ProctorAssignmentTest extends TestCase
         $response->assertStatus(403);
     }
 
-    public function test_super_admin_can_assign_proctor_and_audit_log_created()
+    public function test_kurikulum_can_assign_proctor_and_audit_log_created()
     {
+        $kurikulum = User::factory()->create();
+        $kurikulum->assignRole('kurikulum');
+
         $admin = User::factory()->create();
         $admin->assignRole('super_admin');
 
@@ -176,11 +180,16 @@ class ProctorAssignmentTest extends TestCase
         $proctor = User::factory()->create();
         $proctor->assignRole('proktor');
 
-        $response = $this->actingAs($admin)->postJson("/exams/{$exam->id}/proctors", [
+        // Super admin is restricted via not.superadmin middleware
+        $this->actingAs($admin)->postJson("/exams/{$exam->id}/proctors", [
+            'proctor_id' => $proctor->id,
+        ])->assertStatus(403);
+
+        $response = $this->actingAs($kurikulum)->post("/exams/{$exam->id}/proctors", [
             'proctor_id' => $proctor->id,
         ]);
 
-        $response->assertStatus(200);
+        $response->assertRedirect();
         $this->assertDatabaseHas('proctor_exam_assignments', [
             'exam_id' => $exam->id,
             'proctor_id' => $proctor->id,
@@ -189,15 +198,15 @@ class ProctorAssignmentTest extends TestCase
 
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'exam_proctor_assigned',
-            'user_id' => $admin->id,
+            'user_id' => $kurikulum->id,
             'auditable_id' => $exam->id,
         ]);
     }
 
     public function test_assignment_removal_revokes_access()
     {
-        $admin = User::factory()->create();
-        $admin->assignRole('super_admin');
+        $kurikulum = User::factory()->create();
+        $kurikulum->assignRole('kurikulum');
 
         $proctor = User::factory()->create();
         $proctor->assignRole('proktor');
@@ -215,15 +224,15 @@ class ProctorAssignmentTest extends TestCase
         $this->actingAs($proctor)->getJson("/exams/{$exam->id}/monitoring")->assertStatus(200);
 
         // Remove assignment
-        $response = $this->actingAs($admin)->deleteJson("/exams/{$exam->id}/proctors/{$proctor->id}");
-        $response->assertStatus(200);
+        $response = $this->actingAs($kurikulum)->delete("/exams/{$exam->id}/proctors/{$proctor->id}");
+        $response->assertRedirect();
 
         // No access anymore
         $this->actingAs($proctor)->getJson("/exams/{$exam->id}/monitoring")->assertStatus(403);
 
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'exam_proctor_removed',
-            'user_id' => $admin->id,
+            'user_id' => $kurikulum->id,
             'auditable_id' => $exam->id,
         ]);
     }

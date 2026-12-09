@@ -30,7 +30,7 @@ class ManualGradingController extends Controller
         $attempts = $exam->attempts()
             ->whereIn('status', ['SUBMITTED', 'AUTO_SUBMITTED'])
             ->with('student.user')
-            ->orderByRaw("FIELD(grading_status, 'WAITING_MANUAL', 'NOT_GRADED', 'AUTO_GRADED', 'FINAL')") // Prioritize WAITING_MANUAL
+            ->orderByRaw("CASE grading_status WHEN 'WAITING_MANUAL' THEN 1 WHEN 'NOT_GRADED' THEN 2 WHEN 'AUTO_GRADED' THEN 3 WHEN 'FINAL' THEN 4 ELSE 5 END")
             ->orderBy('submitted_at', 'desc')
             ->paginate(15);
 

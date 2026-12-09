@@ -31,7 +31,7 @@ class ExportController extends Controller
 
         \App\Models\AuditLog::record('export_exam_excel', $exam, null, ['scope' => 'all']);
 
-        $filename = 'Hasil_Ujian_' . $this->sanitizeFilename($exam->title) . '_' . date('Ymd_His') . '.xlsx';
+        $filename = 'Hasil_Ujian_' . $this->sanitizeFilename($exam->title) . '_' . now()->format('Ymd_His') . '.xlsx';
         return Excel::download(new ExamResultExport($exam), $filename);
     }
 

@@ -100,12 +100,11 @@
 
                 {{-- Page title & Header Slot --}}
                 <div class="flex-1 min-w-0">
-                    @isset($header)
+                    @if(isset($header))
                         {!! $header !!}
-                    @endisset
-                    @isset($title)
+                    @elseif(isset($title))
                         <h1 class="text-lg font-semibold text-gray-800 truncate">{{ $title }}</h1>
-                    @endisset
+                    @endif
                     @isset($breadcrumbs)
                         <nav class="flex items-center gap-1 text-xs text-gray-400 mt-0.5">
                             @foreach ($breadcrumbs as $label => $url)

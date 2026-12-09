@@ -17,14 +17,21 @@ class MasterDataAuthorizationTest extends TestCase
         $this->seed(DatabaseSeeder::class);
     }
 
-    public function test_super_admin_can_access_master_data(): void
+    public function test_kurikulum_can_access_master_data_and_super_admin_is_denied(): void
     {
+        $kurikulum = User::where('username', 'kurikulum')->first();
+        $this->assertNotNull($kurikulum, 'Kurikulum user should exist from seeder.');
+
+        $this->actingAs($kurikulum)
+            ->get(route('master.classes.index'))
+            ->assertStatus(200);
+
         $admin = User::where('username', 'superadmin')->first();
         $this->assertNotNull($admin, 'Superadmin user should exist from seeder.');
 
-        $response = $this->actingAs($admin)->get(route('master.classes.index'));
-
-        $response->assertStatus(200);
+        $this->actingAs($admin)
+            ->get(route('master.classes.index'))
+            ->assertStatus(403);
     }
 
     public function test_guru_cannot_access_master_data_management(): void

@@ -8,6 +8,11 @@ class Exam extends Model
 {
     use \Illuminate\Database\Eloquent\Factories\HasFactory;
 
+    public const EXAM_TYPES = [
+        'ASAS' => 'ASAS (Asesmen Sumatif Akhir Semester)',
+        'ASTS' => 'ASTS (Asesmen Sumatif Tengah Semester)',
+    ];
+
     protected $fillable = [
         'title',
         'code',
@@ -73,6 +78,16 @@ class Exam extends Model
         }
 
         return $this->status;
+    }
+
+    public function getExamTypeLabelAttribute(): string
+    {
+        return QuestionBank::normalizeExamType($this->exam_type, $this->title . ' ' . $this->code);
+    }
+
+    public function getIsPastExamAttribute(): bool
+    {
+        return in_array($this->dynamic_status, ['ENDED', 'ARCHIVED', 'GRADED'], true);
     }
 
     public function participants(): \Illuminate\Database\Eloquent\Relations\HasMany

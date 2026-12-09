@@ -1,109 +1,78 @@
 <x-app-layout>
-    <x-slot name="title">
-        Laporan Hasil Ujian
-    </x-slot>
-    <x-slot name="header">
-        <h2 class="font-semibold text-xl text-gray-800 leading-tight">
-            {{ __('Laporan Hasil Ujian') }}
-        </h2>
-    </x-slot>
+    <x-slot name="title">Laporan Hasil Ujian</x-slot>
+    @php
+        $defaultTab = request('tab') === 'past' || ($activeExams->isEmpty() && $pastExams->isNotEmpty()) ? 'past' : 'active';
+    @endphp
 
-    <div class="py-6">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-            <div class="bg-white overflow-hidden shadow-sm sm:rounded-xl">
-                <div class="p-6 bg-white border-b border-gray-200">
-                    
-                    <div class="mb-4 flex flex-col md:flex-row justify-between items-center gap-4">
-                        <div>
-                            <h3 class="text-lg font-bold text-gray-900">Daftar Rekapitulasi Hasil Ujian</h3>
-                            <p class="text-sm text-gray-500">Pilih ujian untuk melihat nilai dan detail jawaban peserta.</p>
-                        </div>
+    <div class="py-6" x-data="{ tab: '{{ $defaultTab }}' }">
+        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-5">
+
+            <form method="GET" action="{{ route('reports.index') }}" class="bg-white rounded-xl border border-gray-200 p-4 space-y-3">
+                <input type="hidden" name="tab" :value="tab">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
+                    <input type="text" name="search" value="{{ request('search') }}" class="lg:col-span-2 w-full text-sm border-gray-300 rounded-lg" placeholder="Cari judul atau kode ujian...">
+                    <select name="exam_type" class="w-full text-sm border-gray-300 rounded-lg">
+                        <option value="">Semua Tipe</option>
+                        <option value="ASAS" @selected(request('exam_type') === 'ASAS')>ASAS</option>
+                        <option value="ASTS" @selected(request('exam_type') === 'ASTS')>ASTS</option>
+                        <option value="UMUM" @selected(request('exam_type') === 'UMUM')>Lainnya</option>
+                    </select>
+                    <select name="subject_id" class="w-full text-sm border-gray-300 rounded-lg">
+                        <option value="">Semua Mapel</option>
+                        @foreach($subjects as $s)
+                            <option value="{{ $s->id }}" @selected((string) request('subject_id') === (string) $s->id)>{{ $s->name }}</option>
+                        @endforeach
+                    </select>
+                    <select name="year" class="w-full text-sm border-gray-300 rounded-lg">
+                        <option value="">Semua Tahun</option>
+                        @foreach($availableYears as $y)
+                            <option value="{{ $y }}" @selected((string) request('year') === (string) $y)>{{ $y }}</option>
+                        @endforeach
+                    </select>
+                    <div class="flex gap-2">
+                        <select name="publish" class="flex-1 text-sm border-gray-300 rounded-lg">
+                            <option value="">Semua Status</option>
+                            <option value="published" @selected(request('publish') === 'published')>Dipublikasi</option>
+                            <option value="pending" @selected(request('publish') === 'pending')>Belum</option>
+                        </select>
+                        @if($hasActiveFilter)
+                            <a href="{{ route('reports.index') }}" class="px-3 py-2 rounded-lg border border-gray-300 text-xs font-semibold text-gray-600 flex items-center">Reset</a>
+                        @endif
+                        <button class="px-4 py-2 rounded-lg bg-sapta-900 text-white text-xs font-semibold">Filter</button>
                     </div>
-
-                    <div class="overflow-x-auto">
-                        <table class="min-w-full divide-y divide-gray-200 border border-gray-200 rounded-lg">
-                            <thead class="bg-gray-50">
-                                <tr>
-                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                        Judul Ujian
-                                    </th>
-                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                        Mata Pelajaran
-                                    </th>
-                                    @if(auth()->user()->hasAnyRole(['super_admin', 'kurikulum']))
-                                    <th scope="col" class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                        Pembuat (Guru)
-                                    </th>
-                                    @endif
-                                    <th scope="col" class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                        Waktu Pelaksanaan
-                                    </th>
-                                    <th scope="col" class="px-6 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                        Partisipan Selesai
-                                    </th>
-                                    <th scope="col" class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                                        Aksi
-                                    </th>
-                                </tr>
-                            </thead>
-                            <tbody class="bg-white divide-y divide-gray-200">
-                                @forelse($exams as $exam)
-                                    <tr class="hover:bg-gray-50 transition">
-                                        <td class="px-6 py-4 whitespace-nowrap">
-                                            <div class="text-sm font-semibold text-gray-900">{{ $exam->title }}</div>
-                                            <div class="text-xs text-gray-500">Token: <span class="font-mono bg-gray-100 px-1 rounded">{{ $exam->token ?? '-' }}</span></div>
-                                        </td>
-                                        <td class="px-6 py-4 whitespace-nowrap">
-                                            <span class="px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
-                                                {{ $exam->subject?->name ?? '-' }}
-                                            </span>
-                                        </td>
-                                        @if(auth()->user()->hasAnyRole(['super_admin', 'kurikulum']))
-                                        <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-700">
-                                            {{ $exam->creator?->name ?? '-' }}
-                                        </td>
-                                        @endif
-                                        <td class="px-6 py-4 whitespace-nowrap text-center text-sm text-gray-500">
-                                            <div>{{ \Carbon\Carbon::parse($exam->start_at)->format('d M Y') }}</div>
-                                            <div class="text-xs">{{ \Carbon\Carbon::parse($exam->start_at)->format('H:i') }} - {{ \Carbon\Carbon::parse($exam->end_at)->format('H:i') }}</div>
-                                        </td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-center">
-                                            <div class="flex items-center justify-center gap-2">
-                                                <div class="w-16 bg-gray-200 rounded-full h-2.5">
-                                                    @php
-                                                        $percentage = $exam->total_participants > 0 ? ($exam->finished_participants / $exam->total_participants) * 100 : 0;
-                                                    @endphp
-                                                    <div class="bg-green-600 h-2.5 rounded-full" style="width: {{ $percentage }}%"></div>
-                                                </div>
-                                                <span class="text-xs font-medium text-gray-700">{{ $exam->finished_participants }}/{{ $exam->total_participants }}</span>
-                                            </div>
-                                        </td>
-                                        <td class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                                            <a href="{{ route('exams.results.index', $exam->id) }}" class="inline-flex items-center gap-1 text-white bg-sapta-600 hover:bg-sapta-700 px-3 py-1.5 rounded-lg transition shadow-sm">
-                                                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                                                Lihat Rekap
-                                            </a>
-                                        </td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="6" class="px-6 py-12 text-center text-gray-500">
-                                            <svg class="mx-auto h-12 w-12 text-gray-300 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
-                                            <p class="text-lg font-medium text-gray-900">Belum ada data ujian</p>
-                                            <p class="text-sm">Silakan buat ujian terlebih dahulu atau tunggu sampai ada peserta yang mengerjakan.</p>
-                                        </td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
-                    </div>
-
-                    <div class="mt-4">
-                        {{ $exams->links() }}
-                    </div>
-
                 </div>
+            </form>
+
+            <div class="flex flex-wrap gap-2 border-b border-gray-200 pb-3">
+                <button type="button" @click="tab = 'active'" :class="tab === 'active' ? 'bg-sapta-900 text-white' : 'bg-white border border-gray-200 text-gray-700'" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold">
+                    Ujian Terbaru ({{ $activeExams->count() }})
+                </button>
+                <button type="button" @click="tab = 'past'" :class="tab === 'past' ? 'bg-gray-800 text-white' : 'bg-white border border-gray-200 text-gray-700'" class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold">
+                    Riwayat Selesai ({{ $pastExams->count() }})
+                </button>
             </div>
+
+            @foreach(['active' => $activeExams, 'past' => $pastExams] as $tabKey => $list)
+                <div x-show="tab === '{{ $tabKey }}'" @if($tabKey === 'past') style="display:none" @endif class="space-y-4">
+                    @forelse($list->groupBy(fn($e) => $e->subject?->name ?? 'Lainnya') as $subjectName => $subjectExams)
+                        <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
+                            <div class="px-4 py-2.5 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
+                                <h3 class="text-sm font-bold text-gray-900">{{ $subjectName }}</h3>
+                                <span class="text-xs text-gray-500">{{ $subjectExams->count() }} Ujian</span>
+                            </div>
+                            <div class="p-4 space-y-2.5 bg-gray-50/30">
+                                @foreach($subjectExams as $exam)
+                                    @include('reports.partials.report-row', ['exam' => $exam])
+                                @endforeach
+                            </div>
+                        </div>
+                    @empty
+                        <div class="bg-white rounded-xl border border-gray-200 p-10 text-center text-sm text-gray-500">
+                            Belum ada data hasil ujian.
+                        </div>
+                    @endforelse
+                </div>
+            @endforeach
         </div>
     </div>
 </x-app-layout>

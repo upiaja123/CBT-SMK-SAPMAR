@@ -2,21 +2,23 @@
 
 namespace Tests\Feature\Frontend;
 
-use Illuminate\Foundation\Testing\RefreshDatabase;
-use Tests\TestCase;
-use App\Models\User;
-use App\Models\Student;
-use App\Models\SchoolClass;
-use App\Models\Subject;
+use App\Models\AttemptQuestionSnapshot;
 use App\Models\Exam;
+use App\Models\ExamAttempt;
 use App\Models\ExamParticipant;
-use App\Models\QuestionBank;
-use App\Models\Question;
-use App\Models\QuestionVersion;
-use App\Models\QuestionOption;
 use App\Models\ExamQuestion;
+use App\Models\Question;
+use App\Models\QuestionBank;
+use App\Models\QuestionOption;
+use App\Models\QuestionVersion;
+use App\Models\SchoolClass;
+use App\Models\Student;
+use App\Models\Subject;
+use App\Models\Teacher;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Role;
-use Spatie\Permission\Models\Permission;
+use Tests\TestCase;
 
 class ExamAttemptTest extends TestCase
 {
@@ -25,24 +27,23 @@ class ExamAttemptTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        
+
         $this->app->make(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
 
-        // Create roles
         Role::firstOrCreate(['name' => 'siswa']);
         Role::firstOrCreate(['name' => 'guru']);
     }
 
-    private function setupExamData($random_question = false, $random_option = false)
+    private function setupExamData(bool $randomQuestion = false, bool $randomOption = false): array
     {
         $subject = Subject::factory()->create();
-        
+
         $major = \App\Models\Major::create(['name' => 'IPA', 'code' => 'IPA']);
         $academicYear = \App\Models\AcademicYear::create([
-            'name' => '2026/2027', 
-            'year_start' => '2026', 
-            'year_end' => '2027', 
-            'is_active' => true
+            'name' => '2026/2027',
+            'year_start' => 2026,
+            'year_end' => 2027,
+            'is_active' => true,
         ]);
         $class = SchoolClass::create([
             'major_id' => $major->id,
@@ -50,22 +51,25 @@ class ExamAttemptTest extends TestCase
             'name' => 'IPA 1',
             'grade' => 'X',
             'capacity' => 30,
-            'is_active' => true
+            'is_active' => true,
         ]);
-        
+
         $exam = Exam::create([
             'title' => 'Test Exam',
             'code' => 'TEST-' . rand(1000, 9999),
+            'token' => 'TOK123',
             'subject_id' => $subject->id,
             'duration' => 60,
-            'status' => 'OPEN',
-            'random_question' => $random_question,
-            'random_option' => $random_option,
-            'created_by' => User::factory()->create()->id
+            'status' => 'PUBLISHED',
+            'start_at' => now()->subMinutes(10),
+            'end_at' => now()->addHours(2),
+            'random_question' => $randomQuestion,
+            'random_option' => $randomOption,
+            'created_by' => User::factory()->create()->id,
         ]);
 
         $teacherUser = User::factory()->create();
-        $teacher = \App\Models\Teacher::create(['user_id' => $teacherUser->id, 'nip' => rand(1000, 9999)]);
+        $teacher = Teacher::create(['user_id' => $teacherUser->id, 'nip' => (string) rand(1000, 9999)]);
 
         $bank = QuestionBank::create([
             'subject_id' => $subject->id,
@@ -77,7 +81,7 @@ class ExamAttemptTest extends TestCase
             $question = Question::create([
                 'question_bank_id' => $bank->id,
                 'status' => 'PUBLISHED',
-                'created_by' => $teacherUser->id
+                'created_by' => $teacherUser->id,
             ]);
 
             $version = QuestionVersion::create([
@@ -85,7 +89,7 @@ class ExamAttemptTest extends TestCase
                 'version' => 1,
                 'type' => 'multiple_choice',
                 'content' => "Question $i",
-                'created_by' => $teacherUser->id
+                'created_by' => $teacherUser->id,
             ]);
 
             for ($j = 1; $j <= 4; $j++) {
@@ -94,7 +98,7 @@ class ExamAttemptTest extends TestCase
                     'content' => "Option $j for Q$i",
                     'is_correct' => $j === 1,
                     'order' => $j,
-                    'weight' => $j === 1 ? 1 : 0
+                    'weight' => $j === 1 ? 100 : 0,
                 ]);
             }
 
@@ -102,146 +106,149 @@ class ExamAttemptTest extends TestCase
                 'exam_id' => $exam->id,
                 'question_version_id' => $version->id,
                 'order' => $i,
-                'weight' => 1,
+                'weight' => 10,
             ]);
         }
 
         return [$exam, $class];
     }
 
-    private function createStudent($userId, $classId)
+    private function createStudent(int $userId, int $classId): Student
     {
         return Student::create([
             'user_id' => $userId,
             'school_class_id' => $classId,
-            'nisn' => rand(1000000000, 9999999999),
-            'nis' => rand(10000, 99999),
-            'status' => 'active'
+            'nisn' => (string) rand(1000000000, 9999999999),
+            'nis' => (string) rand(10000, 99999),
+            'status' => 'active',
         ]);
     }
 
-    public function test_eligible_student_can_create_attempt()
+    public function test_eligible_student_can_create_attempt(): void
     {
         [$exam, $class] = $this->setupExamData();
-        
+
         $user = User::factory()->create();
         $user->assignRole('siswa');
         $student = $this->createStudent($user->id, $class->id);
 
         ExamParticipant::create([
             'exam_id' => $exam->id,
-            'student_id' => $student->id
+            'student_id' => $student->id,
         ]);
 
-        $response = $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts");
-        
-        $response->assertStatus(201);
-        $response->assertJsonStructure(['attempt_id']);
-        
+        $response = $this->actingAs($user)->post("/exams/{$exam->id}/attempts", [
+            'token' => 'TOK123',
+        ]);
+
+        $attempt = ExamAttempt::where('exam_id', $exam->id)->where('student_id', $student->id)->first();
+        $this->assertNotNull($attempt);
+        $response->assertRedirect(route('exams.attempts.session', ['exam' => $exam->id, 'attempt' => $attempt->id]));
+
         $this->assertDatabaseHas('exam_attempts', [
             'exam_id' => $exam->id,
             'student_id' => $student->id,
-            'status' => 'IN_PROGRESS'
+            'status' => 'IN_PROGRESS',
         ]);
 
         $this->assertDatabaseCount('attempt_question_snapshots', 3);
-        $this->assertDatabaseCount('attempt_option_snapshots', 12); // 3 questions * 4 options
+        $this->assertDatabaseCount('attempt_option_snapshots', 12);
     }
 
-    public function test_non_eligible_student_cannot_create_attempt()
+    public function test_non_eligible_student_cannot_create_attempt(): void
     {
         [$exam, $class] = $this->setupExamData();
-        
+
         $user = User::factory()->create();
         $user->assignRole('siswa');
-        $this->createStudent($user->id, $class->id);
+        $student = $this->createStudent($user->id, $class->id);
 
-        // Student is NOT in participants
-        
-        $response = $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts");
-        $response->assertStatus(403);
+        $response = $this->actingAs($user)->from('/dashboard')->post("/exams/{$exam->id}/attempts", [
+            'token' => 'TOK123',
+        ]);
+
+        $response->assertRedirect('/dashboard');
+        $response->assertSessionHas('error');
+        $this->assertDatabaseMissing('exam_attempts', ['student_id' => $student->id]);
     }
 
-    public function test_prevent_duplicate_active_attempt()
+    public function test_prevent_duplicate_active_attempt(): void
     {
         [$exam, $class] = $this->setupExamData();
-        
+
         $user = User::factory()->create();
         $user->assignRole('siswa');
         $student = $this->createStudent($user->id, $class->id);
 
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $student->id]);
 
-        // First attempt
-        $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts")->assertStatus(201);
-        
-        // Second attempt
-        $response = $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts");
-        $response->assertStatus(409);
+        $this->actingAs($user)->post("/exams/{$exam->id}/attempts", ['token' => 'TOK123'])->assertRedirect();
+
+        $response = $this->actingAs($user)->from('/dashboard')->post("/exams/{$exam->id}/attempts", ['token' => 'TOK123']);
+        $response->assertRedirect('/dashboard');
+        $response->assertSessionHas('error');
+        $this->assertSame(1, ExamAttempt::where('exam_id', $exam->id)->where('student_id', $student->id)->count());
     }
 
-    public function test_snapshot_is_immutable_after_question_update()
+    public function test_snapshot_is_immutable_after_question_update(): void
     {
         [$exam, $class] = $this->setupExamData();
-        
+
         $user = User::factory()->create();
         $user->assignRole('siswa');
         $student = $this->createStudent($user->id, $class->id);
 
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $student->id]);
-        $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts");
+        $this->actingAs($user)->post("/exams/{$exam->id}/attempts", ['token' => 'TOK123']);
 
-        $snapshotBefore = \App\Models\AttemptQuestionSnapshot::first();
-        
-        // Now update the original question version in database
+        $snapshotBefore = AttemptQuestionSnapshot::first();
+
         $qv = QuestionVersion::find($snapshotBefore->original_question_version_id);
-        $qv->content = "Hacked content";
+        $qv->content = 'Hacked content';
         $qv->save();
 
-        $snapshotAfter = \App\Models\AttemptQuestionSnapshot::first();
-        $this->assertEquals("Question 1", $snapshotAfter->content);
-        $this->assertNotEquals("Hacked content", $snapshotAfter->content);
+        $snapshotAfter = AttemptQuestionSnapshot::first();
+        $this->assertEquals('Question 1', $snapshotAfter->content);
+        $this->assertNotEquals('Hacked content', $snapshotAfter->content);
     }
 
-    public function test_randomization_is_unique_per_attempt()
+    public function test_randomization_is_unique_per_attempt(): void
     {
-        [$exam, $class] = $this->setupExamData(true, true); // Random true
-        
-        // Student A
+        [$exam, $class] = $this->setupExamData(true, true);
+
         $userA = User::factory()->create();
         $userA->assignRole('siswa');
         $studentA = $this->createStudent($userA->id, $class->id);
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $studentA->id]);
-        
-        $resA = $this->actingAs($userA)->postJson("/exams/{$exam->id}/attempts");
-        $attemptA = \App\Models\ExamAttempt::find($resA->json('attempt_id'));
 
-        // Student B
+        $this->actingAs($userA)->post("/exams/{$exam->id}/attempts", ['token' => 'TOK123']);
+        $attemptA = ExamAttempt::where('student_id', $studentA->id)->firstOrFail();
+
         $userB = User::factory()->create();
         $userB->assignRole('siswa');
         $studentB = $this->createStudent($userB->id, $class->id);
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $studentB->id]);
-        
-        $resB = $this->actingAs($userB)->postJson("/exams/{$exam->id}/attempts");
-        $attemptB = \App\Models\ExamAttempt::find($resB->json('attempt_id'));
+
+        $this->actingAs($userB)->post("/exams/{$exam->id}/attempts", ['token' => 'TOK123']);
+        $attemptB = ExamAttempt::where('student_id', $studentB->id)->firstOrFail();
 
         $this->assertCount(3, $attemptA->questionSnapshots);
         $this->assertCount(3, $attemptB->questionSnapshots);
     }
 
-    public function test_student_read_path_hides_sensitive_data()
+    public function test_student_read_path_hides_sensitive_data(): void
     {
         [$exam, $class] = $this->setupExamData();
         $user = User::factory()->create();
         $user->assignRole('siswa');
         $student = $this->createStudent($user->id, $class->id);
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $student->id]);
-        
-        $res = $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts");
-        $attemptId = $res->json('attempt_id');
 
-        $response = $this->actingAs($user)->getJson("/exams/{$exam->id}/attempts/{$attemptId}");
-        
+        $this->actingAs($user)->post("/exams/{$exam->id}/attempts", ['token' => 'TOK123']);
+        $attempt = ExamAttempt::where('student_id', $student->id)->firstOrFail();
+
+        $response = $this->actingAs($user)->getJson("/exams/{$exam->id}/attempts/{$attempt->id}");
+
         $response->assertStatus(200);
         $response->assertJsonStructure([
             'attempt_id',
@@ -254,10 +261,10 @@ class ExamAttemptTest extends TestCase
                     'question_type',
                     'order',
                     'options' => [
-                        '*' => ['id', 'content', 'order']
-                    ]
-                ]
-            ]
+                        '*' => ['id', 'content', 'order'],
+                    ],
+                ],
+            ],
         ]);
 
         $response->assertJsonMissing(['is_correct' => true]);
@@ -265,96 +272,88 @@ class ExamAttemptTest extends TestCase
         $response->assertJsonMissing(['weight']);
     }
 
-    public function test_attempt_ownership_is_enforced()
+    public function test_attempt_ownership_is_enforced(): void
     {
         [$exam, $class] = $this->setupExamData();
-        
-        // Student A
+
         $userA = User::factory()->create();
         $userA->assignRole('siswa');
         $studentA = $this->createStudent($userA->id, $class->id);
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $studentA->id]);
-        
-        $resA = $this->actingAs($userA)->postJson("/exams/{$exam->id}/attempts");
-        $attemptIdA = $resA->json('attempt_id');
 
-        // Student B
+        $this->actingAs($userA)->post("/exams/{$exam->id}/attempts", ['token' => 'TOK123']);
+        $attemptA = ExamAttempt::where('student_id', $studentA->id)->firstOrFail();
+
         $userB = User::factory()->create();
         $userB->assignRole('siswa');
         $studentB = $this->createStudent($userB->id, $class->id);
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $studentB->id]);
-        
-        // B tries to read A's attempt
-        $this->actingAs($userB)->getJson("/exams/{$exam->id}/attempts/{$attemptIdA}")
-             ->assertStatus(403);
+
+        $this->actingAs($userB)->getJson("/exams/{$exam->id}/attempts/{$attemptA->id}")
+            ->assertStatus(403);
     }
 
-    public function test_transaction_rolls_back_on_failure()
+    public function test_transaction_rolls_back_on_failure(): void
     {
         [$exam, $class] = $this->setupExamData();
-        
+
         $user = User::factory()->create();
         $user->assignRole('siswa');
         $student = $this->createStudent($user->id, $class->id);
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $student->id]);
-        
-        // Force failure when creating snapshot
-        \App\Models\AttemptQuestionSnapshot::creating(function ($model) {
-            throw new \Exception("Forced failure");
+
+        AttemptQuestionSnapshot::creating(function () {
+            throw new \Exception('Forced failure');
         });
-            
-        $response = $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts");
-        
+
+        $response = $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts", ['token' => 'TOK123']);
+
         $response->assertStatus(500);
         $this->assertDatabaseMissing('exam_attempts', ['student_id' => $student->id]);
-        
-        // Clear the event listener so it doesn't affect other tests (though RefreshDatabase often resets, better safe)
-        \App\Models\AttemptQuestionSnapshot::flushEventListeners();
+
+        AttemptQuestionSnapshot::flushEventListeners();
     }
 
-    public function test_active_session_view_accessible_by_owner()
+    public function test_active_session_view_accessible_by_owner(): void
     {
         [$exam, $class] = $this->setupExamData();
         $user = User::factory()->create();
         $user->assignRole('siswa');
         $student = $this->createStudent($user->id, $class->id);
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $student->id]);
-        
-        $res = $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts");
-        $attemptId = $res->json('attempt_id');
 
-        $response = $this->actingAs($user)->get("/exams/{$exam->id}/attempts/{$attemptId}/session");
-        
+        $this->actingAs($user)->post("/exams/{$exam->id}/attempts", ['token' => 'TOK123']);
+        $attempt = ExamAttempt::where('student_id', $student->id)->firstOrFail();
+
+        $response = $this->actingAs($user)->get("/exams/{$exam->id}/attempts/{$attempt->id}/session");
+
         $response->assertStatus(200);
         $response->assertViewIs('exams.session');
         $response->assertSee($exam->title);
     }
 
-    public function test_active_session_blocks_expired_deadline()
+    public function test_active_session_blocks_expired_deadline(): void
     {
         [$exam, $class] = $this->setupExamData();
         $user = User::factory()->create();
         $user->assignRole('siswa');
         $student = $this->createStudent($user->id, $class->id);
         ExamParticipant::create(['exam_id' => $exam->id, 'student_id' => $student->id]);
-        
-        $res = $this->actingAs($user)->postJson("/exams/{$exam->id}/attempts");
-        $attemptId = $res->json('attempt_id');
 
-        // Fast forward time past duration (e.g. 60 mins -> add 65 mins)
+        $this->actingAs($user)->post("/exams/{$exam->id}/attempts", ['token' => 'TOK123']);
+        $attempt = ExamAttempt::where('student_id', $student->id)->firstOrFail();
+
         $this->travel(65)->minutes();
 
-        // P2.4A behavior: session view past deadline triggers auto-submit
-        // and renders read-only session page (200), not 403
-        $response = $this->actingAs($user)->get("/exams/{$exam->id}/attempts/{$attemptId}/session");
-        $response->assertStatus(200);
+        // Session view past deadline auto-submits the attempt and redirects to dashboard
+        $response = $this->actingAs($user)->get("/exams/{$exam->id}/attempts/{$attempt->id}/session");
+        $response->assertRedirect(route('dashboard'));
 
-        // Attempt should be auto-submitted
         $this->assertDatabaseHas('exam_attempts', [
-            'id' => $attemptId,
+            'id' => $attempt->id,
             'status' => 'AUTO_SUBMITTED',
         ]);
-        
+
         $this->travelBack();
     }
 }

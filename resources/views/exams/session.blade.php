@@ -3,6 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ $exam->title }} - CBT Sapta Marga</title>
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     {{-- KaTeX: Render formula matematika --}}
@@ -104,8 +105,8 @@
                         </div>
                     </template>
 
-                    <!-- Options (Multiple Choice) -->
-                    <template x-if="currentQuestion.question_type === 'multiple_choice'">
+                    <!-- Options (Multiple Choice & True/False) -->
+                    <template x-if="currentQuestion.question_type === 'multiple_choice' || currentQuestion.question_type === 'true_false'">
                     <div class="space-y-3">
                         <template x-for="option in currentQuestion.options" :key="option.id">
                             <label class="flex items-start p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-brand-50 hover:border-brand-300 transition-colors"
@@ -200,9 +201,45 @@
                     </div>
                 </template>
                 
-                <template x-if="!['multiple_choice', 'short_answer', 'matching'].includes(currentQuestion.question_type)">
-                    <div class="p-4 bg-yellow-50 text-yellow-700 rounded-lg border border-yellow-200">
-                        Tipe soal ini belum didukung di tampilan mobile.
+                <template x-if="currentQuestion.question_type === 'complex_multiple_choice'">
+                    <div class="space-y-3">
+                        <p class="text-xs font-semibold text-indigo-600 uppercase tracking-wide">Pilih satu atau lebih jawaban yang tepat:</p>
+                        <template x-for="option in currentQuestion.options" :key="option.id">
+                            <label class="flex items-start p-3 border border-gray-200 rounded-lg cursor-pointer hover:bg-brand-50 hover:border-brand-300 transition-colors"
+                                :class="{ 'bg-brand-50 border-brand-500': (answers[currentQuestion.id]?.option_ids || []).includes(option.id) }">
+                                <div class="flex-shrink-0 mt-0.5">
+                                    <input type="checkbox" :value="option.id"
+                                           class="w-4 h-4 text-brand-600 border-gray-300 rounded focus:ring-brand-500"
+                                           :checked="(answers[currentQuestion.id]?.option_ids || []).includes(option.id)"
+                                           :disabled="status !== 'IN_PROGRESS'"
+                                           @change="toggleComplexOption(currentQuestion.id, option.id)">
+                                </div>
+                                <div class="ml-3 text-gray-900 text-sm w-full">
+                                    <div x-show="option.content !== null && option.content !== ''" x-html="option.content" class="prose max-w-none text-base math-render-area"></div>
+                                    <template x-if="option.media && option.media.length > 0">
+                                        <div class="mt-2 space-y-2">
+                                            <template x-for="m in option.media" :key="m.id">
+                                                <template x-if="m.mime_type.startsWith('image/')">
+                                                    <img :src="m.url" class="max-h-48 rounded-lg object-contain border border-gray-200" alt="Option Image">
+                                                </template>
+                                            </template>
+                                        </div>
+                                    </template>
+                                </div>
+                            </label>
+                        </template>
+                    </div>
+                </template>
+
+                <template x-if="currentQuestion.question_type === 'essay'">
+                    <div class="space-y-3">
+                        <label class="block text-sm font-medium text-gray-700">Jawaban Uraian / Esai Anda</label>
+                        <textarea rows="6"
+                                  class="mt-1 block w-full rounded-lg border-gray-300 shadow-sm focus:border-brand-500 focus:ring-brand-500"
+                                  :value="answers[currentQuestion.id]?.text || ''"
+                                  @input.debounce.600ms="handleAnswerChange(currentQuestion.id, {text: $event.target.value})"
+                                  :disabled="status !== 'IN_PROGRESS'"
+                                  placeholder="Tuliskan jawaban uraian Anda secara lengkap di sini..."></textarea>
                     </div>
                 </template>
 
@@ -468,19 +505,28 @@
                         
                         this.status = data.status;
                         this.is_locked = data.is_locked || false;
+                        this.violationCount = Number(data.violation_count || 0);
                         if (this.status === 'SUBMITTED' || this.status === 'AUTO_SUBMITTED') {
                             this.isEnded = true;
                         }
                         
                         this.questions = data.questions;
                         
-                        // Hydrate answers
+                        // Hydrate answers for all supported question types
                         this.questions.forEach(q => {
-                            if (q.participant_answer && q.participant_answer.option_id) {
-                                this.answers[q.id] = q.participant_answer.option_id;
-                            }
-                            if (q.participant_answer && q.participant_answer.is_doubtful) {
-                                this.doubtful[q.id] = true;
+                            if (q.participant_answer) {
+                                if (q.participant_answer.option_id !== undefined && q.participant_answer.option_id !== null) {
+                                    this.answers[q.id] = q.participant_answer.option_id;
+                                } else if (Array.isArray(q.participant_answer.option_ids) && q.participant_answer.option_ids.length > 0) {
+                                    this.answers[q.id] = { option_ids: q.participant_answer.option_ids };
+                                } else if (typeof q.participant_answer.text === 'string' && q.participant_answer.text.trim() !== '') {
+                                    this.answers[q.id] = { text: q.participant_answer.text };
+                                } else if (Array.isArray(q.participant_answer.pairs) && q.participant_answer.pairs.length > 0) {
+                                    this.answers[q.id] = { pairs: q.participant_answer.pairs };
+                                }
+                                if (q.participant_answer.is_doubtful) {
+                                    this.doubtful[q.id] = true;
+                                }
                             }
                         });
                         
@@ -514,10 +560,10 @@
                             }
                         }, 5000);
 
-                        // Start heartbeat interval
+                        // Start heartbeat & control-state sync interval (10 seconds)
                         setInterval(() => {
                             this.sendHeartbeat();
-                        }, 15000); // 15 seconds
+                        }, 10000);
                         
                         this.setupRealtime();
                         
@@ -552,8 +598,14 @@
 
                     window.Echo.private(`attempt.${this.attemptId}`)
                         .listen('attempt.control.updated', (e) => {
+                            const wasLocked = this.is_locked;
                             this.status = e.status;
                             this.is_locked = e.is_locked;
+
+                            if (wasLocked && !this.is_locked && this.questions.length === 0) {
+                                window.location.reload();
+                                return;
+                            }
                             
                             if (this.status === 'AUTO_SUBMITTED') {
                                 this.isEnded = true;
@@ -581,11 +633,10 @@
                     this.violationCount++;
                     this.violationMessage = msg + ` (Peringatan ke-${this.violationCount})`;
                     this.showViolationModal = true;
-                    
-                    // Force submit on 5 violations
+
                     if (this.violationCount >= 5) {
-                        alert("Batas pelanggaran maksimum tercapai. Ujian Anda dihentikan secara paksa.");
-                        this.submitExam();
+                        this.is_locked = true;
+                        this.showViolationModal = false;
                     }
                 },
 
@@ -593,7 +644,7 @@
                     if (this.isEnded || !this.isOnline) return;
                     try {
                         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-                        await fetch(`/exams/${this.examId}/attempts/${this.attemptId}/heartbeat`, {
+                        const response = await fetch(`/exams/${this.examId}/attempts/${this.attemptId}/heartbeat`, {
                             method: 'POST',
                             headers: {
                                 'Accept': 'application/json',
@@ -601,6 +652,37 @@
                                 'X-CSRF-TOKEN': csrfToken
                             }
                         });
+
+                        const data = await response.json().catch(() => null);
+                        if (!data) return;
+
+                        if (data.attempt_status === 'SUBMITTED' || data.attempt_status === 'AUTO_SUBMITTED') {
+                            this.status = data.attempt_status;
+                            this.isEnded = true;
+                            this.showSubmitModal = false;
+                            clearInterval(this.timerInterval);
+                            return;
+                        }
+
+                        if (typeof data.is_locked === 'boolean') {
+                            const wasLocked = this.is_locked;
+                            this.is_locked = data.is_locked;
+                            if (wasLocked && !this.is_locked && this.questions.length === 0) {
+                                window.location.reload();
+                                return;
+                            }
+                        }
+
+                        if (data.deadline_at && data.server_time && this.status === 'IN_PROGRESS') {
+                            const serverNowMs = new Date(data.server_time).getTime();
+                            const offset = serverNowMs - Date.now();
+                            const newDeadline = new Date(data.deadline_at).getTime() - offset;
+                            if (Math.abs((this.deadline || 0) - newDeadline) > 2000) {
+                                this.deadline = newDeadline;
+                                if (this.timerInterval) clearInterval(this.timerInterval);
+                                this.startTimer();
+                            }
+                        }
                     } catch (e) {
                         // ignore heartbeat failure
                     }
@@ -610,7 +692,7 @@
                     if (this.isEnded || !this.isOnline) return;
                     try {
                         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
-                        await fetch(`/exams/${this.examId}/attempts/${this.attemptId}/integrity-events`, {
+                        const response = await fetch(`/exams/${this.examId}/attempts/${this.attemptId}/integrity-events`, {
                             method: 'POST',
                             headers: {
                                 'Content-Type': 'application/json',
@@ -624,6 +706,17 @@
                                 metadata: metadata
                             })
                         });
+
+                        if (response.ok) {
+                            const result = await response.json();
+                            if (typeof result.violation_count === 'number') {
+                                this.violationCount = result.violation_count;
+                            }
+                            if (result.is_locked) {
+                                this.is_locked = true;
+                                this.showViolationModal = false;
+                            }
+                        }
                     } catch (e) {
                         // ignore failure
                     }
@@ -644,8 +737,10 @@
                     
                     if (this.remainingSeconds <= 0) {
                         this.remainingSeconds = 0;
-                        this.isEnded = true;
                         clearInterval(this.timerInterval);
+                        if (!this.isEnded) {
+                            this.autoSubmitOnTimeout();
+                        }
                     }
                     
                     if (this.remainingSeconds <= 300 && this.remainingSeconds > 0) {
@@ -661,6 +756,20 @@
                     } else {
                         this.formattedTime = `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
                     }
+                },
+
+                toggleComplexOption(questionId, optionId) {
+                    if (this.status !== 'IN_PROGRESS' || this.is_locked) return;
+                    const current = Array.isArray(this.answers[questionId]?.option_ids)
+                        ? [...this.answers[questionId].option_ids]
+                        : [];
+                    const idx = current.indexOf(optionId);
+                    if (idx > -1) {
+                        current.splice(idx, 1);
+                    } else {
+                        current.push(optionId);
+                    }
+                    this.handleAnswerChange(questionId, { option_ids: current });
                 },
 
                 handleAnswerChange(questionId, answerData) {
@@ -768,12 +877,43 @@
                     window.scrollTo({top: 0, behavior: 'smooth'});
                 },
                 
+                async autoSubmitOnTimeout() {
+                    this.isSubmitting = true;
+                    try {
+                        if (this.syncQueue.length > 0 && this.isOnline) {
+                            await this.flushSyncQueue();
+                        }
+                        const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
+                        const response = await fetch(`/exams/${this.examId}/attempts/${this.attemptId}/submit`, {
+                            method: 'POST',
+                            headers: {
+                                'Content-Type': 'application/json',
+                                'Accept': 'application/json',
+                                'X-Requested-With': 'XMLHttpRequest',
+                                'X-CSRF-TOKEN': csrfToken
+                            }
+                        });
+                        if (response.ok) {
+                            this.status = 'AUTO_SUBMITTED';
+                        }
+                    } catch (e) {
+                        console.error('Auto-submit on timeout failed', e);
+                    } finally {
+                        this.isEnded = true;
+                        this.isSubmitting = false;
+                        this.showSubmitModal = false;
+                    }
+                },
+
                 async submitExam() {
                     if (this.syncQueue.length > 0) {
-                        alert('Harap tunggu hingga proses sinkronisasi selesai.');
-                        return;
+                        await this.flushSyncQueue();
+                        if (this.syncQueue.length > 0) {
+                            alert('Masih terdapat jawaban yang gagal disinkronkan. Periksa koneksi internet Anda lalu coba lagi.');
+                            return;
+                        }
                     }
-                    
+
                     this.isSubmitting = true;
                     try {
                         const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content');
@@ -786,14 +926,14 @@
                                 'X-CSRF-TOKEN': csrfToken
                             }
                         });
-                        
+
                         if (response.ok) {
                             this.status = 'SUBMITTED';
                             this.isEnded = true;
                             this.showSubmitModal = false;
                             clearInterval(this.timerInterval);
                         } else {
-                            const resData = await response.json();
+                            const resData = await response.json().catch(() => ({}));
                             alert(resData.message || 'Terjadi kesalahan saat mengumpulkan ujian.');
                         }
                     } catch (e) {

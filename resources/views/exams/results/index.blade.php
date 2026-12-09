@@ -49,6 +49,38 @@
                         </div>
                     </div>
 
+                    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-5">
+                        <div class="rounded-xl border border-emerald-200 p-3"><div class="text-xs text-emerald-700 font-semibold">Sudah Mengumpulkan</div><div class="text-xl font-bold text-emerald-700">{{ $summary['finished'] }}</div></div>
+                        <div class="rounded-xl border border-blue-200 p-3"><div class="text-xs text-blue-700 font-semibold">Sedang Mengerjakan</div><div class="text-xl font-bold text-blue-700">{{ $summary['in_progress'] }}</div></div>
+                        <div class="rounded-xl border border-indigo-200 p-3"><div class="text-xs text-indigo-700 font-semibold">Rata-rata Nilai</div><div class="text-xl font-bold text-indigo-700">{{ $summary['avg'] !== null ? number_format($summary['avg'], 1) . '%' : '-' }}</div></div>
+                        <div class="rounded-xl border border-orange-200 p-3"><div class="text-xs text-orange-700 font-semibold">Menunggu Koreksi Manual</div><div class="text-xl font-bold text-orange-700">{{ $summary['waiting_manual'] }}</div></div>
+                    </div>
+
+                    <form method="GET" class="mb-5 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Cari Nama / NIS</label>
+                            <input type="text" name="search" value="{{ request('search') }}" class="w-full text-sm border-gray-300 rounded-xl" placeholder="Nama siswa atau NIS...">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Kelas</label>
+                            <select name="school_class_id" class="w-full text-sm border-gray-300 rounded-xl">
+                                <option value="">Semua Kelas</option>
+                                @foreach($classes as $c)
+                                    <option value="{{ $c->id }}" @selected((string) request('school_class_id') === (string) $c->id)>{{ $c->name }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div class="flex gap-2">
+                            <select name="status" class="flex-1 text-sm border-gray-300 rounded-xl">
+                                <option value="">Semua Status</option>
+                                <option value="SUBMITTED" @selected(request('status') === 'SUBMITTED')>Manual Submit</option>
+                                <option value="AUTO_SUBMITTED" @selected(request('status') === 'AUTO_SUBMITTED')>Auto Submit</option>
+                                <option value="IN_PROGRESS" @selected(request('status') === 'IN_PROGRESS')>Mengerjakan</option>
+                            </select>
+                            <button class="px-4 py-2 rounded-xl bg-sapta-900 text-white text-xs font-semibold">Filter</button>
+                        </div>
+                    </form>
+
                     <div class="overflow-x-auto">
                         <table class="min-w-full divide-y divide-gray-200 border">
                             <thead class="bg-gray-50">
@@ -65,8 +97,8 @@
                                 @forelse($attempts as $attempt)
                                     <tr>
                                         <td class="px-6 py-4 whitespace-nowrap">
-                                            <div class="text-sm font-medium text-gray-900">{{ $attempt->student->user->name ?? 'Unknown' }}</div>
-                                            <div class="text-sm text-gray-500">{{ $attempt->student->nis ?? '-' }}</div>
+                                            <div class="text-sm font-medium text-gray-900">{{ $attempt->student?->user?->name ?? 'Siswa Terhapus' }}</div>
+                                            <div class="text-sm text-gray-500">{{ $attempt->student?->nis ?? '-' }} &bull; {{ $attempt->student?->schoolClass?->name ?? '-' }}</div>
                                         </td>
                                         <td class="px-6 py-4 whitespace-nowrap">
                                             @if($attempt->status === 'SUBMITTED')
@@ -77,6 +109,10 @@
                                                 <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-yellow-100 text-yellow-800">
                                                     Auto Submit
                                                 </span>
+                                            @elseif($attempt->status === 'IN_PROGRESS')
+                                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-blue-100 text-blue-800">
+                                                    Sedang Mengerjakan
+                                                </span>
                                             @else
                                                 <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800">
                                                     {{ $attempt->status }}
@@ -84,42 +120,56 @@
                                             @endif
                                         </td>
                                         <td class="px-6 py-4 whitespace-nowrap">
-                                            @if(!is_null($exam->results_published_at))
-                                                <span class="px-2 mb-1 inline-flex text-[10px] leading-4 font-semibold rounded-full bg-blue-100 text-blue-800">
-                                                    Dipublikasi
-                                                </span><br>
-                                            @endif
-                                            @if($attempt->grading_status === 'FINAL' || $attempt->grading_status === 'GRADED')
-                                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
-                                                    Final
-                                                </span>
-                                            @elseif($attempt->grading_status === 'WAITING_MANUAL')
-                                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-orange-100 text-orange-800">
-                                                    Menunggu Manual
-                                                </span>
-                                            @elseif($attempt->grading_status === 'AUTO_GRADED')
-                                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800">
-                                                    Auto Graded
+                                            @if($attempt->status === 'IN_PROGRESS')
+                                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-600">
+                                                    Belum Dikumpulkan
                                                 </span>
                                             @else
-                                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
-                                                    {{ $attempt->grading_status }}
-                                                </span>
+                                                @if(!is_null($exam->results_published_at))
+                                                    <span class="px-2 mb-1 inline-flex text-[10px] leading-4 font-semibold rounded-full bg-blue-100 text-blue-800">
+                                                        Dipublikasi
+                                                    </span><br>
+                                                @endif
+                                                @if($attempt->grading_status === 'FINAL' || $attempt->grading_status === 'GRADED')
+                                                    <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-green-100 text-green-800">
+                                                        Final
+                                                    </span>
+                                                @elseif($attempt->grading_status === 'WAITING_MANUAL')
+                                                    <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-orange-100 text-orange-800">
+                                                        Menunggu Manual
+                                                    </span>
+                                                @elseif($attempt->grading_status === 'AUTO_GRADED')
+                                                    <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-gray-100 text-gray-800">
+                                                        Auto Graded
+                                                    </span>
+                                                @else
+                                                    <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full bg-red-100 text-red-800">
+                                                        {{ $attempt->grading_status }}
+                                                    </span>
+                                                @endif
                                             @endif
                                         </td>
                                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                            <span class="font-bold">{{ rtrim(rtrim(number_format($attempt->total_score, 2), '0'), '.') }}</span>
-                                            <span class="text-gray-500">/ {{ rtrim(rtrim(number_format($attempt->max_total_score, 2), '0'), '.') }}</span>
-                                            @if(!in_array($attempt->grading_status, ['FINAL', 'AUTO_GRADED', 'GRADED']))
-                                                <div class="text-xs text-orange-500 italic mt-1">Belum Final</div>
+                                            @if($attempt->status === 'IN_PROGRESS')
+                                                <span class="text-xs text-gray-400 italic">Menunggu Selesai</span>
+                                            @else
+                                                <span class="font-bold">{{ rtrim(rtrim(number_format($attempt->total_score, 2), '0'), '.') }}</span>
+                                                <span class="text-gray-500">/ {{ rtrim(rtrim(number_format($attempt->max_total_score, 2), '0'), '.') }}</span>
+                                                @if(!in_array($attempt->grading_status, ['FINAL', 'AUTO_GRADED', 'GRADED']))
+                                                    <div class="text-xs text-orange-500 italic mt-1">Belum Final</div>
+                                                @endif
                                             @endif
                                         </td>
                                         <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
-                                            @php
-                                                $maxScore = $attempt->max_total_score > 0 ? $attempt->max_total_score : 1;
-                                                $percentage = ($attempt->total_score / $maxScore) * 100;
-                                            @endphp
-                                            {{ number_format($percentage, 0) }}%
+                                            @if($attempt->status === 'IN_PROGRESS')
+                                                <span class="text-xs text-gray-400">-</span>
+                                            @else
+                                                @php
+                                                    $maxScore = $attempt->max_total_score > 0 ? $attempt->max_total_score : 1;
+                                                    $percentage = ($attempt->total_score / $maxScore) * 100;
+                                                @endphp
+                                                {{ number_format($percentage, 0) }}%
+                                            @endif
                                         </td>
                                         <td class="px-6 py-4 whitespace-nowrap text-sm font-medium">
                                             @can('viewResult', $attempt)

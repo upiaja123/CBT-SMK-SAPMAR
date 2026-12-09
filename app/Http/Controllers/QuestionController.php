@@ -7,6 +7,8 @@ use App\Models\QuestionBank;
 use App\Models\QuestionVersion;
 use App\Models\QuestionOption;
 use App\Models\AuditLog;
+use App\Services\WordQuestionImporterService;
+use App\Support\HtmlSanitizer;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -51,20 +53,45 @@ class QuestionController extends Controller
         $this->authorize('create', Question::class);
         $this->authorize('view', $questionBank);
 
+        $maxOptions = (int) config('security.bulk_limits.max_question_options', 15);
+        $maxPairs = (int) config('security.bulk_limits.max_matching_pairs', 20);
+
         $validated = $request->validate([
             'type' => 'required|in:multiple_choice,complex_multiple_choice,true_false,matching,short_answer,essay',
-            'cognitive_level' => 'nullable|string',
-            'difficulty' => 'nullable|string',
-            'topic' => 'nullable|string',
-            'competency' => 'nullable|string',
-            'content' => 'required|string',
-            'options' => 'nullable|array',
-            'options.*.content' => 'nullable|string',
+            'cognitive_level' => 'nullable|string|max:100',
+            'difficulty' => 'nullable|string|max:50',
+            'topic' => 'nullable|string|max:255',
+            'competency' => 'nullable|string|max:255',
+            'content' => 'required|string|max:65000',
+            'options' => "nullable|array|max:{$maxOptions}",
+            'options.*.content' => 'nullable|string|max:20000',
             'options.*.is_correct' => 'boolean',
             'options.*.order' => 'integer',
-            'options.*.weight' => 'numeric',
+            'options.*.weight' => 'numeric|min:0|max:100',
             'scoring_metadata' => 'nullable|array',
+            'scoring_metadata.pairs' => "nullable|array|max:{$maxPairs}",
         ]);
+
+        $validated['content'] = HtmlSanitizer::clean($validated['content']);
+        if (isset($validated['options'])) {
+            foreach ($validated['options'] as &$optItem) {
+                if (isset($optItem['content'])) {
+                    $optItem['content'] = HtmlSanitizer::clean($optItem['content']);
+                }
+            }
+            unset($optItem);
+        }
+        if (isset($validated['scoring_metadata']['pairs']) && is_array($validated['scoring_metadata']['pairs'])) {
+            foreach ($validated['scoring_metadata']['pairs'] as &$pairItem) {
+                if (isset($pairItem['left'])) {
+                    $pairItem['left'] = HtmlSanitizer::clean((string) $pairItem['left']);
+                }
+                if (isset($pairItem['right'])) {
+                    $pairItem['right'] = HtmlSanitizer::clean((string) $pairItem['right']);
+                }
+            }
+            unset($pairItem);
+        }
 
         $question = DB::transaction(function () use ($validated, $questionBank, $request) {
             $question = Question::create([
@@ -100,8 +127,9 @@ class QuestionController extends Controller
                 }
             }
 
-            if (!empty($request->media_ids)) {
+            if (!empty($request->media_ids) && is_array($request->media_ids)) {
                 \App\Models\Media::whereIn('id', $request->media_ids)
+                    ->where('created_by', auth()->id())
                     ->update([
                         'mediable_id' => $version->id,
                         'mediable_type' => QuestionVersion::class,
@@ -120,20 +148,45 @@ class QuestionController extends Controller
     {
         $this->authorize('update', $question);
 
+        $maxOptions = (int) config('security.bulk_limits.max_question_options', 15);
+        $maxPairs = (int) config('security.bulk_limits.max_matching_pairs', 20);
+
         $validated = $request->validate([
             'type' => 'required|in:multiple_choice,complex_multiple_choice,true_false,matching,short_answer,essay',
-            'cognitive_level' => 'nullable|string',
-            'difficulty' => 'nullable|string',
-            'topic' => 'nullable|string',
-            'competency' => 'nullable|string',
-            'content' => 'required|string',
-            'options' => 'nullable|array',
-            'options.*.content' => 'nullable|string',
+            'cognitive_level' => 'nullable|string|max:100',
+            'difficulty' => 'nullable|string|max:50',
+            'topic' => 'nullable|string|max:255',
+            'competency' => 'nullable|string|max:255',
+            'content' => 'required|string|max:65000',
+            'options' => "nullable|array|max:{$maxOptions}",
+            'options.*.content' => 'nullable|string|max:20000',
             'options.*.is_correct' => 'boolean',
             'options.*.order' => 'integer',
-            'options.*.weight' => 'numeric',
+            'options.*.weight' => 'numeric|min:0|max:100',
             'scoring_metadata' => 'nullable|array',
+            'scoring_metadata.pairs' => "nullable|array|max:{$maxPairs}",
         ]);
+
+        $validated['content'] = HtmlSanitizer::clean($validated['content']);
+        if (isset($validated['options'])) {
+            foreach ($validated['options'] as &$optItem) {
+                if (isset($optItem['content'])) {
+                    $optItem['content'] = HtmlSanitizer::clean($optItem['content']);
+                }
+            }
+            unset($optItem);
+        }
+        if (isset($validated['scoring_metadata']['pairs']) && is_array($validated['scoring_metadata']['pairs'])) {
+            foreach ($validated['scoring_metadata']['pairs'] as &$pairItem) {
+                if (isset($pairItem['left'])) {
+                    $pairItem['left'] = HtmlSanitizer::clean((string) $pairItem['left']);
+                }
+                if (isset($pairItem['right'])) {
+                    $pairItem['right'] = HtmlSanitizer::clean((string) $pairItem['right']);
+                }
+            }
+            unset($pairItem);
+        }
 
         $newVersion = DB::transaction(function () use ($validated, $question, $request) {
             $currentVersion = $question->currentVersion;
@@ -167,8 +220,9 @@ class QuestionController extends Controller
             }
 
             // Bind new uploaded media to the new version
-            if (!empty($request->media_ids)) {
+            if (!empty($request->media_ids) && is_array($request->media_ids)) {
                 \App\Models\Media::whereIn('id', $request->media_ids)
+                    ->where('created_by', auth()->id())
                     ->update([
                         'mediable_id' => $version->id,
                         'mediable_type' => QuestionVersion::class,
@@ -260,5 +314,79 @@ class QuestionController extends Controller
         }
 
         return back()->with('success', 'Soal berhasil dihapus permanen.');
+    }
+
+    public function downloadWordTemplate(QuestionBank $questionBank, WordQuestionImporterService $importer)
+    {
+        $this->authorize('view', $questionBank);
+        $questionBank->loadMissing('subject');
+
+        $docxPath = $importer->generateTemplateDocx($questionBank);
+        $safeSlug = \Illuminate\Support\Str::slug($questionBank->name ?: 'bank-soal');
+        $fileName = "Template_Soal_PG_{$safeSlug}.docx";
+
+        return response()->download($docxPath, $fileName, [
+            'Content-Type' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        ])->deleteFileAfterSend(true);
+    }
+
+    public function importWord(Request $request, QuestionBank $questionBank, WordQuestionImporterService $importer)
+    {
+        $this->authorize('create', Question::class);
+        $this->authorize('update', $questionBank);
+
+        $validated = $request->validate([
+            'word_file' => [
+                'required',
+                'file',
+                'max:5120',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if ($value instanceof \Illuminate\Http\UploadedFile) {
+                        $ext = strtolower($value->getClientOriginalExtension());
+                        if ($ext !== 'docx') {
+                            $fail('Format file harus berupa Microsoft Word (.docx).');
+                        }
+                    }
+                },
+            ],
+            'initial_status' => 'nullable|in:PUBLISHED,DRAFT',
+        ]);
+
+        try {
+            $result = $importer->importIntoBank(
+                $request->file('word_file')->getRealPath(),
+                $questionBank,
+                $request->user(),
+                $validated['initial_status'] ?? 'PUBLISHED'
+            );
+        } catch (\InvalidArgumentException $e) {
+            return back()->withInput()->with('error', $e->getMessage());
+        }
+
+        $statusLabel = $result['status'] === 'PUBLISHED' ? 'PUBLISHED (siap dipilih pada Ujian)' : 'DRAFT';
+
+        return redirect()
+            ->route('question_banks.show', $questionBank)
+            ->with('success', "Berhasil mengimpor {$result['imported_count']} soal Pilihan Ganda dari file Word dengan status {$statusLabel}.");
+    }
+
+    public function publishAllDrafts(Request $request, QuestionBank $questionBank)
+    {
+        $this->authorize('update', $questionBank);
+
+        $count = $questionBank->questions()
+            ->where('status', 'DRAFT')
+            ->update(['status' => 'PUBLISHED']);
+
+        AuditLog::record(
+            'question.bulk_publish',
+            $questionBank,
+            null,
+            ['published_count' => $count],
+            'success',
+            "Publish massal {$count} soal draft pada bank soal"
+        );
+
+        return back()->with('success', "{$count} soal Draft berhasil di-publish dan siap digunakan pada ujian.");
     }
 }

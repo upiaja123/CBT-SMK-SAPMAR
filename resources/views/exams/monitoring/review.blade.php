@@ -123,7 +123,7 @@
                         @can('control', $exam)
                         <form method="POST" action="{{ route('exams.attempts.reopen-review', [$exam, $attempt]) }}" class="mt-3">
                             @csrf
-                            <button type="submit" onclick="return confirm('Kembalikan sesi {{ $attempt->student->user->name }} ke IN_PROGRESS? Waktu akan terus berjalan!')"
+                            <button type="submit" onclick='return confirm(@json("Kembalikan sesi {$attempt->student->user->name} ke IN_PROGRESS? Waktu akan terus berjalan!"))'
                                 class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-sm font-bold rounded-lg">
                                 Buka Ujian Kembali
                             </button>
@@ -140,7 +140,7 @@
                         @can('control', $exam)
                         <form method="POST" action="{{ route('exams.attempts.unlock-review', [$exam, $attempt]) }}" class="mt-3">
                             @csrf
-                            <button type="submit" onclick="return confirm('Buka kunci sesi {{ $attempt->student->user->name }}?')"
+                            <button type="submit" onclick='return confirm(@json("Buka kunci sesi {$attempt->student->user->name}?"))'
                                 class="px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-sm font-bold rounded-lg">
                                 Buka Kunci dan Izinkan Lanjut Ujian
                             </button>

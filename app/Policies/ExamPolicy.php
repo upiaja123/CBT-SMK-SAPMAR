@@ -9,20 +9,28 @@ class ExamPolicy
 {
     public function viewAny(User $user): bool
     {
+        if ($user->hasRole('proktor')) {
+            return false;
+        }
+
         return collect([
             'exams.create',
             'exams.update',
             'exams.schedule',
             'exams.publish',
-            'exams.monitor'
         ])->contains(fn ($permission) => $user->hasPermissionTo($permission));
     }
 
     public function view(User $user, Exam $exam): bool
     {
+        if ($user->hasRole('proktor')) {
+            return false;
+        }
+
         if ($user->hasRole('guru')) {
             return $this->isTeacherForExam($user, $exam);
         }
+
         return $this->viewAny($user);
     }
 
@@ -85,7 +93,16 @@ class ExamPolicy
 
     public function grade(User $user, Exam $exam): bool
     {
-        if (!$user->hasPermissionTo('essay.grade')) {
+        if (! $user->hasRole('guru') || ! $user->hasPermissionTo('essay.grade')) {
+            return false;
+        }
+
+        return $this->isTeacherForExam($user, $exam);
+    }
+
+    public function viewResults(User $user, Exam $exam): bool
+    {
+        if ($user->hasRole('proktor')) {
             return false;
         }
 
@@ -93,29 +110,26 @@ class ExamPolicy
             return $this->isTeacherForExam($user, $exam);
         }
 
-        return true;
+        if ($user->hasRole('kurikulum')) {
+            return $user->hasPermissionTo('exams.monitor') && !is_null($exam->results_published_at);
+        }
+
+        return $user->hasRole('super_admin');
     }
 
-    public function viewResults(User $user, Exam $exam): bool
+    public function publishResults(User $user, Exam $exam): bool
     {
-        // Require a baseline permission for viewing results (or reuse exams.monitor/view)
-        // For MVP, we can reuse `exams.monitor` or check role + ownership.
         if ($user->hasRole('guru')) {
             return $this->isTeacherForExam($user, $exam);
         }
 
-        // Super Admin or Kurikulum (assuming they have 'exams.monitor' or similar)
-        return $user->hasPermissionTo('exams.monitor') || $user->hasRole('super_admin');
+        return false;
     }
 
     public function monitor(User $user, Exam $exam): bool
     {
         if ($user->hasRole('super_admin')) {
             return true;
-        }
-
-        if ($user->hasRole('kurikulum')) {
-            return $user->hasPermissionTo('exams.monitor');
         }
 
         if ($user->hasRole('proktor')) {
@@ -129,10 +143,6 @@ class ExamPolicy
                 ->exists();
         }
 
-        if ($user->hasRole('guru')) {
-            return $this->isTeacherForExam($user, $exam);
-        }
-
         return false;
     }
 
@@ -140,10 +150,6 @@ class ExamPolicy
     {
         if ($user->hasRole('super_admin')) {
             return true;
-        }
-
-        if ($user->hasRole('kurikulum')) {
-            return $user->hasPermissionTo('exams.monitor') || $user->hasPermissionTo('exams.lock');
         }
 
         if ($user->hasRole('proktor')) {
@@ -155,10 +161,6 @@ class ExamPolicy
                 ->where('exam_id', $exam->id)
                 ->where('active', true)
                 ->exists();
-        }
-
-        if ($user->hasRole('guru')) {
-            return false;
         }
 
         return false;

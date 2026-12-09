@@ -59,7 +59,9 @@ class ExamBuilderTest extends TestCase
             'code' => 'UAS-MTK-X-01',
             'subject_id' => $subject->id,
             'duration' => 90,
-            'grade' => 'X'
+            'grade' => 'X',
+            'start_at' => now()->addHour()->toDateTimeString(),
+            'end_at' => now()->addHours(3)->toDateTimeString(),
         ]);
 
         $response->assertRedirect();

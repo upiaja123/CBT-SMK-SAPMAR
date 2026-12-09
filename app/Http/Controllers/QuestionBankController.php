@@ -15,31 +15,119 @@ class QuestionBankController extends Controller
     public function index(Request $request): View
     {
         $this->authorize('viewAny', QuestionBank::class);
+        $user = $request->user();
 
-        $query = QuestionBank::with(['subject', 'teacher.user'])->withCount('questions');
+        $query = QuestionBank::with(['subject', 'teacher.user'])
+            ->withCount('questions')
+            ->withCount([
+                'questions as published_questions_count' => fn ($q) => $q->where('status', 'PUBLISHED'),
+            ]);
 
         // Guru only sees their own question banks
-        if (auth()->user()->hasRole('guru')) {
-            $query->where('teacher_id', auth()->user()->teacher?->id);
+        if ($user->hasRole('guru')) {
+            $query->where('teacher_id', $user->teacher?->id);
+        } elseif ($request->filled('teacher_id')) {
+            $query->where('teacher_id', $request->teacher_id);
         }
 
         if ($request->filled('search')) {
-            $query->where('name', 'like', '%' . $request->search . '%');
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('name', 'like', "%{$search}%")
+                  ->orWhere('description', 'like', "%{$search}%");
+            });
         }
 
         if ($request->filled('subject_id')) {
             $query->where('subject_id', $request->subject_id);
         }
 
-        $banks = $query->latest()->paginate(15);
-        
-        if (auth()->user()->hasRole('guru') && auth()->user()->teacher) {
-            $subjects = auth()->user()->teacher->subjects()->where('is_active', true)->get();
-        } else {
-            $subjects = Subject::where('is_active', true)->get();
+        if ($request->filled('grade')) {
+            $query->where('grade', $request->grade);
         }
 
-        return view('question_banks.index', compact('banks', 'subjects'));
+        if ($request->filled('year')) {
+            $query->whereYear('created_at', (int) $request->year);
+        }
+
+        $allMatchingBanks = $query->latest()->get();
+
+        if ($request->filled('exam_type')) {
+            $targetType = strtoupper(trim((string) $request->exam_type));
+            $allMatchingBanks = $allMatchingBanks->filter(
+                fn (QuestionBank $b) => $b->exam_type_label === $targetType
+            )->values();
+        }
+
+        if ($user->hasRole('guru') && $user->teacher) {
+            $assignedSubjects = $user->teacher->subjects()->where('is_active', true)->orderBy('name')->get();
+            $bankSubjectIds = $allMatchingBanks->pluck('subject_id')->unique();
+            $extraSubjects = Subject::whereIn('id', $bankSubjectIds->diff($assignedSubjects->pluck('id')))->orderBy('name')->get();
+            $subjects = $assignedSubjects->concat($extraSubjects)->values();
+        } else {
+            $subjects = Subject::where('is_active', true)->orderBy('name')->get();
+        }
+
+        // Build structured Subject -> [ASAS, ASTS, UMUM] grouping
+        $banksBySubject = $allMatchingBanks->groupBy('subject_id');
+        $displaySubjects = $request->filled('subject_id')
+            ? $subjects->where('id', (int) $request->subject_id)->values()
+            : $subjects;
+
+        $hasActiveFilter = $request->filled('search')
+            || $request->filled('subject_id')
+            || $request->filled('exam_type')
+            || $request->filled('grade')
+            || $request->filled('year')
+            || $request->filled('teacher_id');
+
+        $subjectGroups = $displaySubjects->map(function (Subject $subject) use ($banksBySubject) {
+            $subjectBanks = $banksBySubject->get($subject->id, collect());
+            $asasBanks = $subjectBanks->filter(fn (QuestionBank $b) => $b->exam_type_label === 'ASAS')->values();
+            $astsBanks = $subjectBanks->filter(fn (QuestionBank $b) => $b->exam_type_label === 'ASTS')->values();
+            $otherBanks = $subjectBanks->reject(fn (QuestionBank $b) => in_array($b->exam_type_label, ['ASAS', 'ASTS'], true))->values();
+
+            return [
+                'subject' => $subject,
+                'total_banks' => $subjectBanks->count(),
+                'total_questions' => $subjectBanks->sum('questions_count'),
+                'published_questions' => $subjectBanks->sum('published_questions_count'),
+                'asas' => $asasBanks,
+                'asts' => $astsBanks,
+                'other' => $otherBanks,
+                'latest_at' => $subjectBanks->max('created_at'),
+            ];
+        });
+
+        // If filtering by search/type/grade/year/teacher, hide empty subject boxes so results stand out cleanly
+        if ($hasActiveFilter && ! $request->filled('subject_id')) {
+            $subjectGroups = $subjectGroups->filter(fn (array $g) => $g['total_banks'] > 0)->values();
+        }
+
+        // Available years & teachers for filter dropdowns
+        $availableYears = QuestionBank::query()
+            ->when($user->hasRole('guru'), fn ($q) => $q->where('teacher_id', $user->teacher?->id))
+            ->selectRaw(' DISTINCT ' . (DB::getDriverName() === 'sqlite' ? "strftime('%Y', created_at)" : 'YEAR(created_at)') . ' as yr ')
+            ->pluck('yr')
+            ->filter()
+            ->map(fn ($y) => (int) $y)
+            ->push((int) now()->year)
+            ->unique()
+            ->sortDesc()
+            ->values();
+
+        $teachers = $user->hasRole('guru')
+            ? collect()
+            : \App\Models\Teacher::with('user')->get()->sortBy(fn ($t) => $t->user?->name ?? '')->values();
+
+        return view('question_banks.index', [
+            'banks' => $allMatchingBanks,
+            'subjects' => $subjects,
+            'subjectGroups' => $subjectGroups,
+            'availableYears' => $availableYears,
+            'teachers' => $teachers,
+            'hasActiveFilter' => $hasActiveFilter,
+        ]);
     }
 
     public function create(): View
@@ -66,10 +154,12 @@ class QuestionBankController extends Controller
 
         $validated = $request->validate([
             'subject_id' => 'required|exists:subjects,id',
+            'exam_type' => 'nullable|in:ASAS,ASTS',
             'grade' => 'nullable|in:X,XI,XII',
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
         ]);
+        $validated['exam_type'] = $validated['exam_type'] ?? 'ASAS';
 
         // Default to the logged-in teacher if they are a guru, else must be specified or default
         $teacherId = auth()->user()->teacher?->id;
@@ -78,6 +168,11 @@ class QuestionBankController extends Controller
         }
 
         abort_if(!$teacherId, 403, 'Anda tidak terdaftar sebagai guru/pengajar.');
+
+        if (auth()->user()->hasRole('guru') && auth()->user()->teacher && auth()->user()->teacher->subjects()->exists()) {
+            $ownsSubject = auth()->user()->teacher->subjects()->where('subjects.id', $validated['subject_id'])->exists();
+            abort_unless($ownsSubject, 403, 'Anda tidak memiliki akses pengampu pada mata pelajaran ini.');
+        }
 
         $validated['teacher_id'] = $teacherId;
 
@@ -98,7 +193,7 @@ class QuestionBankController extends Controller
     public function show(QuestionBank $questionBank): View
     {
         $this->authorize('view', $questionBank);
-        $questionBank->load(['subject', 'teacher.user', 'questions.currentVersion']);
+        $questionBank->load(['subject', 'teacher.user', 'questions.currentVersion.options']);
         return view('question_banks.show', compact('questionBank'));
     }
 
@@ -125,10 +220,17 @@ class QuestionBankController extends Controller
 
         $validated = $request->validate([
             'subject_id' => 'required|exists:subjects,id',
+            'exam_type' => 'nullable|in:ASAS,ASTS',
             'grade' => 'nullable|in:X,XI,XII',
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
         ]);
+        $validated['exam_type'] = $validated['exam_type'] ?? 'ASAS';
+
+        if (auth()->user()->hasRole('guru') && auth()->user()->teacher && auth()->user()->teacher->subjects()->exists()) {
+            $ownsSubject = auth()->user()->teacher->subjects()->where('subjects.id', $validated['subject_id'])->exists();
+            abort_unless($ownsSubject, 403, 'Anda tidak memiliki akses pengampu pada mata pelajaran ini.');
+        }
 
         $oldData = $questionBank->toArray();
         $questionBank->update($validated);

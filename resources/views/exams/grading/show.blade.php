@@ -67,7 +67,7 @@
                                 </div>
                                 
                                 <div class="prose max-w-none text-gray-800">
-                                    {!! $answer->questionSnapshot->content !!}
+                                    {!! \App\Support\HtmlSanitizer::clean($answer->questionSnapshot->content) !!}
                                 </div>
                             </div>
                             

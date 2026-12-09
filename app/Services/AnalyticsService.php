@@ -15,25 +15,24 @@ class AnalyticsService
     {
         // Get all attempts for this exam
         $stats = ExamAttempt::where('exam_id', $exam->id)
-            ->selectRaw('
+            ->selectRaw("
                 COUNT(id) as total_participants,
-                SUM(CASE WHEN status = "NOT_STARTED" THEN 1 ELSE 0 END) as not_started,
-                SUM(CASE WHEN status = "IN_PROGRESS" THEN 1 ELSE 0 END) as started,
-                SUM(CASE WHEN status = "SUBMITTED" THEN 1 ELSE 0 END) as submitted,
-                SUM(CASE WHEN status = "AUTO_SUBMITTED" THEN 1 ELSE 0 END) as auto_submitted,
-                SUM(CASE WHEN grading_status = "WAITING_MANUAL" THEN 1 ELSE 0 END) as waiting_manual,
-                SUM(CASE WHEN status IN ("SUBMITTED", "AUTO_SUBMITTED") THEN 1 ELSE 0 END) as final_count,
-                
-                -- Score metrics only for valid submit status
-                AVG(CASE WHEN status IN ("SUBMITTED", "AUTO_SUBMITTED") AND max_total_score > 0 THEN (total_score / max_total_score * 100) ELSE NULL END) as avg_score,
-                MAX(CASE WHEN status IN ("SUBMITTED", "AUTO_SUBMITTED") AND max_total_score > 0 THEN (total_score / max_total_score * 100) ELSE NULL END) as highest_score,
-                MIN(CASE WHEN status IN ("SUBMITTED", "AUTO_SUBMITTED") AND max_total_score > 0 THEN (total_score / max_total_score * 100) ELSE NULL END) as lowest_score
-            ')
+                SUM(CASE WHEN status = 'NOT_STARTED' THEN 1 ELSE 0 END) as not_started,
+                SUM(CASE WHEN status = 'IN_PROGRESS' THEN 1 ELSE 0 END) as started,
+                SUM(CASE WHEN status = 'SUBMITTED' THEN 1 ELSE 0 END) as submitted,
+                SUM(CASE WHEN status = 'AUTO_SUBMITTED' THEN 1 ELSE 0 END) as auto_submitted,
+                SUM(CASE WHEN grading_status = 'WAITING_MANUAL' THEN 1 ELSE 0 END) as waiting_manual,
+                SUM(CASE WHEN status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') THEN 1 ELSE 0 END) as final_count,
+                AVG(CASE WHEN status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND max_total_score > 0 THEN (100.0 * total_score / max_total_score) ELSE NULL END) as avg_score,
+                MAX(CASE WHEN status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND max_total_score > 0 THEN (100.0 * total_score / max_total_score) ELSE NULL END) as highest_score,
+                MIN(CASE WHEN status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND max_total_score > 0 THEN (100.0 * total_score / max_total_score) ELSE NULL END) as lowest_score
+            ")
             ->first();
 
         // Calculate median for submitted attempts
         $finalScores = ExamAttempt::where('exam_id', $exam->id)
             ->whereIn('status', ['SUBMITTED', 'AUTO_SUBMITTED'])
+            ->whereIn('grading_status', ['FINAL', 'AUTO_GRADED', 'GRADED'])
             ->where('max_total_score', '>', 0)
             ->get()
             ->map(function ($attempt) {
@@ -41,7 +40,7 @@ class AnalyticsService
             })
             ->sort()
             ->values();
-        
+
         $medianScore = null;
         if ($finalScores->isNotEmpty()) {
             $count = $finalScores->count();
@@ -55,7 +54,7 @@ class AnalyticsService
 
         // Pass rate logic: Fixed to 60 as standard threshold.
         $passThreshold = 60;
-        
+
         $passCount = $finalScores->filter(fn($score) => $score >= $passThreshold)->count();
         $failCount = $finalScores->filter(fn($score) => $score < $passThreshold)->count();
         $passPercentage = $stats->final_count > 0 ? ($passCount / $stats->final_count) * 100 : null;
@@ -77,7 +76,7 @@ class AnalyticsService
             'pass_percentage' => $passPercentage !== null ? (float) $passPercentage : null,
         ];
     }
-    
+
     /**
      * Get aggregate analytics grouped by class.
      */
@@ -90,17 +89,17 @@ class AnalyticsService
             ->select('school_classes.id', 'school_classes.name', 'school_classes.major_id', 'school_classes.grade')
             ->selectRaw('COUNT(DISTINCT exam_attempts.id) as attempt_count')
             ->selectRaw('COUNT(DISTINCT students.id) as student_count')
-            ->selectRaw('SUM(CASE WHEN exam_attempts.status IN ("SUBMITTED", "AUTO_SUBMITTED") THEN 1 ELSE 0 END) as completed_count')
-            ->selectRaw('AVG(CASE WHEN exam_attempts.status IN ("SUBMITTED", "AUTO_SUBMITTED") AND exam_attempts.max_total_score > 0 THEN (exam_attempts.total_score / exam_attempts.max_total_score * 100) ELSE NULL END) as avg_score')
-            ->selectRaw('MAX(CASE WHEN exam_attempts.status IN ("SUBMITTED", "AUTO_SUBMITTED") AND exam_attempts.max_total_score > 0 THEN (exam_attempts.total_score / exam_attempts.max_total_score * 100) ELSE NULL END) as highest_score')
-            ->selectRaw('MIN(CASE WHEN exam_attempts.status IN ("SUBMITTED", "AUTO_SUBMITTED") AND exam_attempts.max_total_score > 0 THEN (exam_attempts.total_score / exam_attempts.max_total_score * 100) ELSE NULL END) as lowest_score')
-            ->selectRaw('SUM(CASE WHEN exam_attempts.status IN ("SUBMITTED", "AUTO_SUBMITTED") AND exam_attempts.max_total_score > 0 AND (exam_attempts.total_score / exam_attempts.max_total_score * 100) >= 60 THEN 1 ELSE 0 END) as pass_count')
-            ->selectRaw('SUM(CASE WHEN exam_attempts.status IN ("SUBMITTED", "AUTO_SUBMITTED") THEN 1 ELSE 0 END) as final_count');
+            ->selectRaw("SUM(CASE WHEN exam_attempts.status IN ('SUBMITTED', 'AUTO_SUBMITTED') THEN 1 ELSE 0 END) as completed_count")
+            ->selectRaw("AVG(CASE WHEN exam_attempts.status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND exam_attempts.grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND exam_attempts.max_total_score > 0 THEN (100.0 * exam_attempts.total_score / exam_attempts.max_total_score) ELSE NULL END) as avg_score")
+            ->selectRaw("MAX(CASE WHEN exam_attempts.status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND exam_attempts.grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND exam_attempts.max_total_score > 0 THEN (100.0 * exam_attempts.total_score / exam_attempts.max_total_score) ELSE NULL END) as highest_score")
+            ->selectRaw("MIN(CASE WHEN exam_attempts.status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND exam_attempts.grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND exam_attempts.max_total_score > 0 THEN (100.0 * exam_attempts.total_score / exam_attempts.max_total_score) ELSE NULL END) as lowest_score")
+            ->selectRaw("SUM(CASE WHEN exam_attempts.status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND exam_attempts.grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND exam_attempts.max_total_score > 0 AND (100.0 * exam_attempts.total_score / exam_attempts.max_total_score) >= 60 THEN 1 ELSE 0 END) as pass_count")
+            ->selectRaw("SUM(CASE WHEN exam_attempts.status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND exam_attempts.grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') THEN 1 ELSE 0 END) as final_count");
 
         if (!empty($filters['exam_id'])) {
             $query->where('exam_attempts.exam_id', $filters['exam_id']);
         }
-        
+
         if (!empty($filters['academic_year_id'])) {
             $query->where('school_classes.academic_year_id', $filters['academic_year_id']);
         }
@@ -131,12 +130,29 @@ class AnalyticsService
             ->select('subjects.id', 'subjects.name', 'subjects.code')
             ->selectRaw('COUNT(DISTINCT exams.id) as exam_count')
             ->selectRaw('COUNT(DISTINCT exam_attempts.student_id) as participant_count')
-            ->selectRaw('AVG(CASE WHEN exam_attempts.grading_status IN ("FINAL", "AUTO_GRADED", "GRADED") AND exam_attempts.status IN ("SUBMITTED", "AUTO_SUBMITTED") AND exam_attempts.max_total_score > 0 THEN (exam_attempts.total_score / exam_attempts.max_total_score * 100) ELSE NULL END) as avg_score')
-            ->selectRaw('SUM(CASE WHEN exam_attempts.grading_status IN ("FINAL", "AUTO_GRADED", "GRADED") AND exam_attempts.status IN ("SUBMITTED", "AUTO_SUBMITTED") AND exam_attempts.max_total_score > 0 AND (exam_attempts.total_score / exam_attempts.max_total_score * 100) >= 60 THEN 1 ELSE 0 END) as pass_count')
-            ->selectRaw('SUM(CASE WHEN exam_attempts.grading_status IN ("FINAL", "AUTO_GRADED", "GRADED") AND exam_attempts.status IN ("SUBMITTED", "AUTO_SUBMITTED") THEN 1 ELSE 0 END) as final_count');
+            ->selectRaw("AVG(CASE WHEN exam_attempts.grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND exam_attempts.status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND exam_attempts.max_total_score > 0 THEN (100.0 * exam_attempts.total_score / exam_attempts.max_total_score) ELSE NULL END) as avg_score")
+            ->selectRaw("SUM(CASE WHEN exam_attempts.grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND exam_attempts.status IN ('SUBMITTED', 'AUTO_SUBMITTED') AND exam_attempts.max_total_score > 0 AND (100.0 * exam_attempts.total_score / exam_attempts.max_total_score) >= 60 THEN 1 ELSE 0 END) as pass_count")
+            ->selectRaw("SUM(CASE WHEN exam_attempts.grading_status IN ('FINAL', 'AUTO_GRADED', 'GRADED') AND exam_attempts.status IN ('SUBMITTED', 'AUTO_SUBMITTED') THEN 1 ELSE 0 END) as final_count");
 
         if (!empty($filters['academic_year_id'])) {
-            $query->where('subjects.academic_year_id', $filters['academic_year_id']);
+            $query->join('students', 'exam_attempts.student_id', '=', 'students.id')
+                ->join('school_classes', 'students.school_class_id', '=', 'school_classes.id')
+                ->where('school_classes.academic_year_id', $filters['academic_year_id']);
+        }
+
+        if (!empty($filters['subject_id'])) {
+            $query->where('subjects.id', $filters['subject_id']);
+        }
+
+        if (isset($filters['teacher_user_id'])) {
+            $teacherUserId = $filters['teacher_user_id'];
+            $teacherSubjectIds = $filters['teacher_subject_ids'] ?? [];
+            $query->where(function ($q) use ($teacherUserId, $teacherSubjectIds) {
+                $q->where('exams.created_by', $teacherUserId);
+                if (!empty($teacherSubjectIds)) {
+                    $q->orWhereIn('subjects.id', $teacherSubjectIds);
+                }
+            });
         }
 
         return $query->groupBy('subjects.id', 'subjects.name', 'subjects.code')

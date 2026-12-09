@@ -54,6 +54,15 @@ class LoginRequest extends FormRequest
             ]);
         }
 
+        if (! Auth::user()->isActive()) {
+            Auth::guard('web')->logout();
+            RateLimiter::hit($this->throttleKey());
+
+            throw ValidationException::withMessages([
+                'login' => 'Akun Anda belum aktif atau sedang ditangguhkan oleh Administrator.',
+            ]);
+        }
+
         RateLimiter::clear($this->throttleKey());
     }
 

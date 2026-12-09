@@ -33,9 +33,9 @@ class AttendanceExport implements FromCollection, WithHeadings, WithMapping, Wit
 
         return [
             $this->index,
-            $student->user?->username ?? '-',
-            $student->user?->name ?? 'User Terhapus',
-            $student->schoolClass?->name ?? '-',
+            $this->sanitizeForSpreadsheet($student->user?->username ?? '-'),
+            $this->sanitizeForSpreadsheet($student->user?->name ?? 'User Terhapus'),
+            $this->sanitizeForSpreadsheet($student->schoolClass?->name ?? '-'),
             '', // Tanda Tangan
         ];
     }
@@ -48,10 +48,10 @@ class AttendanceExport implements FromCollection, WithHeadings, WithMapping, Wit
             ],
             [
                 'Nama Ujian:',
-                $this->exam->title,
+                $this->sanitizeForSpreadsheet($this->exam->title),
                 '',
                 'Mata Pelajaran:',
-                $this->exam->subject?->name
+                $this->sanitizeForSpreadsheet($this->exam->subject?->name ?? '-')
             ],
             [
                 'Tanggal:',
@@ -98,5 +98,15 @@ class AttendanceExport implements FromCollection, WithHeadings, WithMapping, Wit
         $sheet->getStyle('A6:E' . $lastRow)->getBorders()->getAllBorders()->setBorderStyle(\PhpOffice\PhpSpreadsheet\Style\Border::BORDER_THIN);
 
         return [];
+    }
+
+    protected function sanitizeForSpreadsheet(?string $value): string
+    {
+        $str = (string) ($value ?? '');
+        if ($str !== '' && preg_match('/^[\=\+\-\@\t\r]/', $str)) {
+            return "'" . $str;
+        }
+
+        return $str;
     }
 }

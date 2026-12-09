@@ -43,11 +43,41 @@ class ExamAttemptController extends Controller
         }
     }
 
+    private const VIOLATION_EVENT_TYPES = [
+        'TAB_HIDDEN',
+        'WINDOW_BLUR',
+        'FULLSCREEN_EXIT',
+    ];
+
+    private const MAX_VIOLATIONS = 5;
+
     public function show(Request $request, \App\Models\Exam $exam, \App\Models\ExamAttempt $attempt)
     {
+        abort_if($attempt->exam_id !== $exam->id, 404);
+
         // 1. Authorization
         if ($request->user()->cannot('view', $attempt)) {
             abort(403);
+        }
+
+        $violationCount = $this->countActiveViolations($attempt);
+
+        // Do not expose raw question content to students whose attempt is locked or already finalized
+        if (
+            $request->user()->hasRole('siswa') &&
+            ($attempt->is_locked || in_array($attempt->status, ['SUBMITTED', 'AUTO_SUBMITTED', 'CANCELLED']))
+        ) {
+            return response()->json([
+                'attempt_id' => $attempt->id,
+                'status' => $attempt->status,
+                'is_locked' => $attempt->is_locked,
+                'violation_count' => $violationCount,
+                'max_violations' => self::MAX_VIOLATIONS,
+                'started_at' => $attempt->started_at,
+                'deadline_at' => $attempt->deadline_at,
+                'server_now' => now(),
+                'questions' => [],
+            ]);
         }
 
         // 2. Fetch snapshots and answers
@@ -61,15 +91,15 @@ class ExamAttemptController extends Controller
 
             if ($q->question_type === 'matching' && $q->scoring_metadata && isset($q->scoring_metadata['pairs'])) {
                 foreach ($q->scoring_metadata['pairs'] as $pair) {
-                    $leftItems[] = $pair['left'];
-                    $rightItems[] = $pair['right'];
+                    $leftItems[] = \App\Support\HtmlSanitizer::clean((string) ($pair['left'] ?? ''));
+                    $rightItems[] = \App\Support\HtmlSanitizer::clean((string) ($pair['right'] ?? ''));
                 }
                 shuffle($rightItems); // Randomize the right side for the student
             }
 
             return [
                 'id' => $q->id,
-                'content' => $q->content,
+                'content' => \App\Support\HtmlSanitizer::clean($q->content),
                 'question_type' => $q->question_type,
                 'order' => $q->order,
                 'participant_answer' => $answerPayload,
@@ -85,7 +115,7 @@ class ExamAttemptController extends Controller
                 'options' => $q->optionSnapshots->map(function ($opt) {
                     return [
                         'id' => $opt->id,
-                        'content' => $opt->content,
+                        'content' => $opt->content !== null ? \App\Support\HtmlSanitizer::clean($opt->content) : null,
                         'order' => $opt->order,
                         'media' => $opt->originalOption && $opt->originalOption->media ? $opt->originalOption->media->map(function ($m) {
                             return [
@@ -105,6 +135,8 @@ class ExamAttemptController extends Controller
             'attempt_id' => $attempt->id,
             'status' => $attempt->status,
             'is_locked' => $attempt->is_locked,
+            'violation_count' => $violationCount,
+            'max_violations' => self::MAX_VIOLATIONS,
             'started_at' => $attempt->started_at,
             'deadline_at' => $attempt->deadline_at,
             'server_now' => now(),
@@ -114,6 +146,8 @@ class ExamAttemptController extends Controller
 
     public function session(Request $request, \App\Models\Exam $exam, \App\Models\ExamAttempt $attempt)
     {
+        abort_if($attempt->exam_id !== $exam->id, 404);
+
         if ($request->user()->cannot('view', $attempt)) {
             abort(403);
         }
@@ -141,6 +175,8 @@ class ExamAttemptController extends Controller
 
     public function saveAnswer(Request $request, \App\Models\Exam $exam, \App\Models\ExamAttempt $attempt)
     {
+        abort_if($attempt->exam_id !== $exam->id, 404);
+
         // 1. Authorization
         if ($request->user()->cannot('view', $attempt)) {
             abort(403);
@@ -176,6 +212,8 @@ class ExamAttemptController extends Controller
 
     public function submit(Request $request, \App\Models\Exam $exam, \App\Models\ExamAttempt $attempt)
     {
+        abort_if($attempt->exam_id !== $exam->id, 404);
+
         if ($request->user()->cannot('view', $attempt)) {
             abort(403);
         }
@@ -185,12 +223,18 @@ class ExamAttemptController extends Controller
         }
 
         $this->attemptService->finalizeAttempt($attempt, false);
+        $attempt->refresh();
 
-        return response()->json(['message' => 'Ujian berhasil dikumpulkan.']);
+        return response()->json([
+            'message' => 'Ujian berhasil dikumpulkan.',
+            'status' => $attempt->status,
+        ]);
     }
 
     public function result(Request $request, \App\Models\Exam $exam, \App\Models\ExamAttempt $attempt)
     {
+        abort_if($attempt->exam_id !== $exam->id, 404);
+
         // Must be able to view result (policy ensures status is SUBMITTED/AUTO_SUBMITTED and correct ownership)
         if ($request->user()->cannot('viewResult', $attempt)) {
             abort(403);
@@ -231,7 +275,24 @@ class ExamAttemptController extends Controller
         }
 
         if ($attempt->status !== 'IN_PROGRESS') {
-            return response()->json(['message' => 'Attempt is not active'], 400);
+            return response()->json([
+                'message' => 'Attempt is not active',
+                'attempt_status' => $attempt->status,
+                'is_locked' => (bool) $attempt->is_locked,
+                'server_time' => now()->toIso8601String(),
+            ], 400);
+        }
+
+        if ($attempt->deadline_at && now()->gt($attempt->deadline_at)) {
+            $this->attemptService->finalizeAttempt($attempt, true);
+            $attempt->refresh();
+
+            return response()->json([
+                'status' => 'ended',
+                'attempt_status' => $attempt->status,
+                'is_locked' => (bool) $attempt->is_locked,
+                'server_time' => now()->toIso8601String(),
+            ]);
         }
 
         $previousStatus = $attempt->connection_status;
@@ -239,12 +300,19 @@ class ExamAttemptController extends Controller
         $attempt->update(['last_seen_at' => now()]);
 
         if ($previousStatus !== 'ONLINE') {
-            event(new \App\Events\ExamAttemptPresenceUpdated($attempt));
+            try {
+                event(new \App\Events\ExamAttemptPresenceUpdated($attempt));
+            } catch (\Illuminate\Broadcasting\BroadcastException $e) {
+                \Illuminate\Support\Facades\Log::warning('Broadcast failed on heartbeat: ' . $e->getMessage());
+            }
         }
 
         return response()->json([
             'status' => 'success',
-            'server_time' => now()->toIso8601String()
+            'attempt_status' => $attempt->status,
+            'is_locked' => (bool) $attempt->is_locked,
+            'deadline_at' => $attempt->deadline_at?->toIso8601String(),
+            'server_time' => now()->toIso8601String(),
         ]);
     }
 
@@ -276,8 +344,16 @@ class ExamAttemptController extends Controller
             ->exists();
 
         if ($recentEvent) {
+            $violationCount = $this->countActiveViolations($attempt);
+
             // Silently ignore rapid duplicates
-            return response()->json(['status' => 'ignored', 'reason' => 'duplicate']);
+            return response()->json([
+                'status' => 'ignored',
+                'reason' => 'duplicate',
+                'violation_count' => $violationCount,
+                'max_violations' => self::MAX_VIOLATIONS,
+                'is_locked' => (bool) $attempt->is_locked,
+            ]);
         }
 
         $event = \App\Models\IntegrityEvent::create([
@@ -289,8 +365,50 @@ class ExamAttemptController extends Controller
             'metadata' => $validated['metadata'] ?? null,
         ]);
 
-        event(new \App\Events\IntegrityEventRecorded($event));
+        try {
+            event(new \App\Events\IntegrityEventRecorded($event));
+        } catch (\Illuminate\Broadcasting\BroadcastException $e) {
+            \Illuminate\Support\Facades\Log::warning('Broadcast failed on storeIntegrityEvent: ' . $e->getMessage());
+        }
 
-        return response()->json(['status' => 'success']);
+        $violationCount = $this->countActiveViolations($attempt);
+        if (
+            in_array($validated['event_type'], self::VIOLATION_EVENT_TYPES, true) &&
+            $violationCount >= self::MAX_VIOLATIONS &&
+            $attempt->status === 'IN_PROGRESS' &&
+            !$attempt->is_locked
+        ) {
+            $this->attemptService->lockAttempt(
+                $attempt,
+                $request->user(),
+                'Otomatis dikunci oleh server: Melebihi batas maksimum ' . self::MAX_VIOLATIONS . ' pelanggaran integritas.'
+            );
+            $attempt->refresh();
+        }
+
+        return response()->json([
+            'status' => 'success',
+            'violation_count' => $violationCount,
+            'max_violations' => self::MAX_VIOLATIONS,
+            'is_locked' => (bool) $attempt->is_locked,
+        ]);
+    }
+
+    private function countActiveViolations(\App\Models\ExamAttempt $attempt): int
+    {
+        $lastResetAt = \App\Models\AuditLog::where('auditable_type', 'exam_attempts')
+            ->where('auditable_id', $attempt->id)
+            ->whereIn('action', ['exam_attempt_unlocked', 'exam_attempt_reopened'])
+            ->latest('created_at')
+            ->value('created_at');
+
+        $query = \App\Models\IntegrityEvent::where('exam_attempt_id', $attempt->id)
+            ->whereIn('event_type', self::VIOLATION_EVENT_TYPES);
+
+        if ($lastResetAt) {
+            $query->where('server_received_at', '>', $lastResetAt);
+        }
+
+        return $query->count();
     }
 }

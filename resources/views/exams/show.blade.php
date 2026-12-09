@@ -1,9 +1,14 @@
 <x-app-layout>
     <x-slot name="header">
-        <div class="flex items-center justify-between">
-            <h2 class="font-semibold text-xl text-sapta-900 leading-tight">
-                Detail Ujian: {{ $exam->title }}
-            </h2>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2.5">
+                <span class="px-2.5 py-1 text-xs font-extrabold rounded-lg {{ $exam->exam_type_label === 'ASAS' ? 'bg-indigo-700 text-white' : ($exam->exam_type_label === 'ASTS' ? 'bg-amber-600 text-white' : 'bg-gray-700 text-white') }}">
+                    {{ $exam->exam_type_label }}
+                </span>
+                <h2 class="font-semibold text-xl text-sapta-900 leading-tight">
+                    Detail Ujian: {{ $exam->title }}
+                </h2>
+            </div>
             <div class="flex items-center space-x-3">
                 @can('update', $exam)
                     @if(in_array($exam->status, ['DRAFT', 'PAUSED']))
@@ -214,7 +219,7 @@
                                             <span class="text-xs text-gray-500 font-medium">Bobot: {{ $eq->weight }}</span>
                                         </div>
                                         <div class="text-sm text-gray-800 line-clamp-3 math-render-area prose prose-sm max-w-none">
-                                            {!! $eq->questionVersion->content !!}
+                                            {!! \App\Support\HtmlSanitizer::clean($eq->questionVersion->content) !!}
                                         </div>
                                         <div class="text-xs text-gray-400 mt-2">
                                             Versi: {{ $eq->questionVersion->version }} | Tipe: {{ Str::title(str_replace('_', ' ', $eq->questionVersion->type)) }}
@@ -247,8 +252,20 @@
                                 <div class="text-sm text-gray-900">{{ $exam->end_at ? $exam->end_at->format('d M Y H:i') : 'Bebas' }}</div>
                             </li>
                             <li class="pt-2 border-t">
-                                <div class="text-xs text-gray-500">Token Ujian</div>
-                                <div class="text-lg font-mono font-bold text-sapta-600 tracking-wider">{{ $exam->token ?? 'NONE' }}</div>
+                                <div class="flex items-center justify-between">
+                                    <div>
+                                        <div class="text-xs text-gray-500">Token Ujian</div>
+                                        <div class="text-lg font-mono font-bold text-sapta-600 tracking-wider">{{ $exam->token ?? 'NONE' }}</div>
+                                    </div>
+                                    @if(auth()->user()->can('update', $exam) || auth()->user()->can('schedule', $exam))
+                                        <form method="POST" action="{{ route('exams.regenerate-token', $exam) }}" onsubmit="return confirm('Perbarui token ujian? Token lama tidak akan berlaku lagi untuk peserta yang belum memulai ujian.')">
+                                            @csrf
+                                            <button type="submit" class="px-2.5 py-1 text-xs font-semibold text-amber-700 bg-amber-50 border border-amber-200 rounded-lg hover:bg-amber-100 transition">
+                                                Ganti Token
+                                            </button>
+                                        </form>
+                                    @endif
+                                </div>
                             </li>
                             <li class="pt-2 border-t space-y-1">
                                 <div class="text-xs text-gray-500 mb-1">Pengacakan (Diterapkan saat CBT)</div>

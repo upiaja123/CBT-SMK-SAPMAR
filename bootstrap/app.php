@@ -16,14 +16,25 @@ return Application::configure(basePath: dirname(__DIR__))
         $schedule->command('exam:auto-submit')->everyMinute()->withoutOverlapping();
     })
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->trustProxies(at: '*');
+        $trustedProxies = env('TRUSTED_PROXIES');
+        if (is_string($trustedProxies) && trim($trustedProxies) !== '') {
+            $middleware->trustProxies(
+                at: trim($trustedProxies) === '*'
+                    ? '*'
+                    : array_map('trim', explode(',', $trustedProxies))
+            );
+        }
+
         $middleware->web(append: [
+            \App\Http\Middleware\EnsureUserIsActive::class,
+            \App\Http\Middleware\AssignRequestIdAndDeviceContext::class,
             \App\Http\Middleware\SetSecurityHeaders::class,
         ]);
 
         $middleware->alias([
             'not.superadmin' => \App\Http\Middleware\DenySuperAdmin::class,
             'deny.role' => \App\Http\Middleware\DenyRole::class,
+            'step.up' => \App\Http\Middleware\EnsureStepUpConfirmed::class,
         ]);
 
         $middleware->preventRequestsDuringMaintenance(except: [

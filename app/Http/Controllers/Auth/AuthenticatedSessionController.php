@@ -36,11 +36,53 @@ class AuthenticatedSessionController extends Controller
             $request->session()->regenerateToken();
             
             return redirect()->route('login')->withErrors([
-                'email' => 'Sistem sedang dalam mode perbaikan (Maintenance). Hanya administrator yang dapat masuk saat ini.',
+                'login' => 'Sistem sedang dalam mode perbaikan (Maintenance). Hanya administrator yang dapat masuk saat ini.',
+            ]);
+        }
+
+        // Single Active Session Enforcement: block login if another active session exists for this account
+        $lifetimeMinutes = max(1, (int) config('session.lifetime', 120));
+        $cutoff = now()->subMinutes($lifetimeMinutes);
+        $currentSid = $request->hasSession() ? $request->session()->getId() : '';
+        $currentSidHash = $currentSid !== '' ? hash('sha256', $currentSid) : '';
+
+        $hasActiveDeviceSession = \App\Models\DeviceSession::where('user_id', $user->id)
+            ->whereNull('revoked_at')
+            ->where('last_active_at', '>=', $cutoff)
+            ->when($currentSidHash !== '', fn ($q) => $q->where('session_id_hash', '!=', $currentSidHash))
+            ->exists();
+
+        $hasActiveDbSession = config('session.driver') === 'database'
+            && \Illuminate\Support\Facades\DB::table(config('session.table', 'sessions'))
+                ->where('user_id', $user->id)
+                ->where('last_activity', '>=', $cutoff->timestamp)
+                ->when($currentSid !== '', fn ($q) => $q->where('id', '!=', $currentSid))
+                ->exists();
+
+        if ($hasActiveDeviceSession || $hasActiveDbSession) {
+            \App\Models\AuditLog::record(
+                'auth.concurrent_login_blocked',
+                $user,
+                null,
+                ['ip' => $request->ip()],
+                'blocked',
+                'Percobaan login ditolak karena akun masih aktif pada sesi lain'
+            );
+
+            Auth::guard('web')->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'login' => 'Akun ini sedang digunakan di perangkat atau browser lain. Silakan keluar (logout) dari sesi sebelumnya terlebih dahulu.',
             ]);
         }
 
         $request->session()->regenerate();
+
+        // Register/resolve device context before recording login audit
+        $device = app(\App\Services\DeviceSecurityService::class)->resolveOrRegisterDevice($request, $user);
+        $request->attributes->set('current_device', $device);
 
         // Record login audit & update last_login metadata
         $user->update([
@@ -71,8 +113,24 @@ class AuthenticatedSessionController extends Controller
     {
         $user = Auth::user();
 
-        // Record logout audit before session is invalidated
+        // Record logout audit & mark device session closed before session is invalidated
         if ($user) {
+            if ($request->hasSession() && $request->session()->getId()) {
+                $sid = $request->session()->getId();
+                \App\Models\DeviceSession::where('session_id_hash', hash('sha256', $sid))
+                    ->whereNull('revoked_at')
+                    ->update([
+                        'revoked_at' => now(),
+                        'revoked_by' => $user->id,
+                        'revoke_reason' => 'Pengguna melakukan logout',
+                    ]);
+
+                if (config('session.driver') === 'database') {
+                    \Illuminate\Support\Facades\DB::table(config('session.table', 'sessions'))
+                        ->where('id', $sid)
+                        ->delete();
+                }
+            }
             \App\Models\AuditLog::record('auth.logout', $user);
         }
 

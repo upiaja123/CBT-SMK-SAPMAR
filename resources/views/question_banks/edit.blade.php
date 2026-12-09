@@ -25,12 +25,12 @@
                                 <x-input-error :messages="$errors->get('name')" class="mt-2" />
                             </div>
 
-                            <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
                                 <div>
                                     <x-input-label for="subject_id" :value="__('Mata Pelajaran *')" />
                                     @if($subjects->isEmpty())
                                         <div class="mt-1 p-3 bg-red-50 border border-red-200 text-red-600 rounded-lg text-sm flex items-start gap-2">
-                                            <svg class="w-5 h-5 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                                            <svg class="w-5 h-5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
                                             <p>Anda belum ditugaskan untuk mata pelajaran apapun. Silakan hubungi Administrator atau Kurikulum untuk mengonfigurasi data pengajar Anda.</p>
                                         </div>
                                         <select id="subject_id" name="subject_id" disabled class="border-gray-300 bg-gray-100 text-gray-400 rounded-md shadow-sm block mt-2 w-full">
@@ -45,6 +45,22 @@
                                         </select>
                                     @endif
                                     <x-input-error :messages="$errors->get('subject_id')" class="mt-2" />
+                                </div>
+
+                                <div>
+                                    <x-input-label for="exam_type" :value="__('Tipe Ujian *')" />
+                                    <select id="exam_type" name="exam_type" required class="border-gray-300 focus:border-sapta-500 focus:ring-sapta-500 rounded-md shadow-sm block mt-1 w-full">
+                                        @php
+                                            $currentBankType = old('exam_type', $questionBank->exam_type_label);
+                                            if (!array_key_exists($currentBankType, \App\Models\QuestionBank::EXAM_TYPES)) {
+                                                $currentBankType = 'ASAS';
+                                            }
+                                        @endphp
+                                        @foreach(\App\Models\QuestionBank::EXAM_TYPES as $code => $label)
+                                            <option value="{{ $code }}" {{ $currentBankType === $code ? 'selected' : '' }}>{{ $label }}</option>
+                                        @endforeach
+                                    </select>
+                                    <x-input-error :messages="$errors->get('exam_type')" class="mt-2" />
                                 </div>
 
                                 <div>

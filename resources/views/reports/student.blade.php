@@ -9,8 +9,32 @@
 
     <div class="py-12">
         <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-            <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                <div class="p-6 text-gray-900">
+            <div class="bg-white overflow-hidden shadow-sm sm:rounded-2xl border border-gray-200">
+                <div class="p-6 text-gray-900 space-y-5">
+                    <form method="GET" action="{{ route('reports.index') }}" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end bg-gray-50 p-4 rounded-xl border border-gray-200">
+                        <div class="sm:col-span-2">
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Cari Nama Ujian</label>
+                            <input type="text" name="search" value="{{ request('search') }}" placeholder="Ketik judul ujian..." class="w-full text-sm border-gray-300 rounded-xl">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-gray-700 mb-1">Tipe Ujian</label>
+                            <select name="exam_type" class="w-full text-sm border-gray-300 rounded-xl">
+                                <option value="">Semua (ASAS &amp; ASTS)</option>
+                                <option value="ASAS" @selected(request('exam_type') === 'ASAS')>ASAS</option>
+                                <option value="ASTS" @selected(request('exam_type') === 'ASTS')>ASTS</option>
+                            </select>
+                        </div>
+                        <div class="flex gap-2">
+                            <select name="subject_id" class="flex-1 text-sm border-gray-300 rounded-xl">
+                                <option value="">Semua Mapel</option>
+                                @foreach(($subjects ?? collect()) as $subj)
+                                    <option value="{{ $subj->id }}" @selected((string) request('subject_id') === (string) $subj->id)>{{ $subj->name }}</option>
+                                @endforeach
+                            </select>
+                            <button type="submit" class="px-4 py-2 rounded-xl bg-sapta-900 text-white text-xs font-semibold">Filter</button>
+                        </div>
+                    </form>
+
                     <div class="overflow-x-auto">
                         <table class="w-full text-sm text-left text-gray-500">
                             <thead class="text-xs text-gray-700 uppercase bg-gray-50 border-b border-gray-200">
@@ -26,7 +50,11 @@
                                 @forelse ($attempts as $attempt)
                                     <tr class="bg-white border-b hover:bg-gray-50 transition">
                                         <td class="px-6 py-4 font-medium text-gray-900 whitespace-nowrap">
-                                            {{ $attempt->exam->title }}
+                                            @php $stType = $attempt->exam->exam_type_label; @endphp
+                                            <div class="flex items-center gap-2">
+                                                <span class="px-2 py-0.5 rounded text-[10px] font-extrabold {{ $stType === 'ASAS' ? 'bg-indigo-700 text-white' : ($stType === 'ASTS' ? 'bg-amber-600 text-white' : 'bg-gray-700 text-white') }}">{{ $stType }}</span>
+                                                <span>{{ $attempt->exam->title }}</span>
+                                            </div>
                                         </td>
                                         <td class="px-6 py-4">
                                             {{ $attempt->exam->subject->name ?? '-' }}

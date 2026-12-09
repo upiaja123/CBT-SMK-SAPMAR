@@ -7,11 +7,8 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ config('app.name') }} - Login / Register</title>
 
-    <!-- Tailwind CSS (via CDN) as requested -->
-    <script src="https://cdn.tailwindcss.com"></script>
-
-    <!-- Alpine.js for interactive sliding forms -->
-    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.13.3/dist/cdn.min.js"></script>
+    <!-- Bundled Tailwind CSS & Alpine.js via Vite (CSP-safe & offline-ready) -->
+    @vite(['resources/css/app.css', 'resources/js/app.js'])
 
     <!-- Three.js for Animated Canvas -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
@@ -311,19 +308,11 @@
                         </div>
 
                         <!-- Form -->
-                        <form method="POST" action="{{ route('register') }}" class="space-y-3"
-                            x-data="{ role: '{{ old('role', 'siswa') }}' }">
+                        <form method="POST" action="{{ route('register') }}" class="space-y-3">
                             @csrf
 
-                            <!-- Role Selection -->
-                            <div class="space-y-1">
-                                <label class="text-xs text-gray-300 font-light">Mendaftar Sebagai</label>
-                                <select name="role" x-model="role"
-                                    class="w-full px-3 py-2 bg-slate-800/50 border border-slate-700/50 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all">
-                                    <option value="siswa">Siswa</option>
-                                    <option value="guru">Guru</option>
-                                    <option value="proktor">Proktor</option>
-                                </select>
+                            <div class="p-2.5 bg-blue-500/10 border border-blue-400/20 rounded-lg text-xs text-blue-200">
+                                Pendaftaran baru memerlukan verifikasi dan aktivasi peran oleh Administrator sebelum dapat masuk.
                             </div>
 
                             <div class="space-y-1">
@@ -348,8 +337,8 @@
                                 </div>
                             </div>
 
-                            <!-- Dynamic Siswa Fields -->
-                            <div x-show="role === 'siswa'" x-cloak class="grid grid-cols-2 gap-2">
+                            <!-- Optional Siswa Fields -->
+                            <div class="grid grid-cols-2 gap-2">
                                 <div class="space-y-1">
                                     <label class="text-xs text-gray-300 font-light">NISN <span
                                             class="text-gray-500">(Opsional)</span></label>
@@ -367,14 +356,6 @@
                                         @endforeach
                                     </select>
                                 </div>
-                            </div>
-
-                            <!-- Dynamic Guru Field -->
-                            <div x-show="role === 'guru'" x-cloak class="space-y-1">
-                                <label class="text-xs text-gray-300 font-light">NIP <span
-                                        class="text-gray-500">(Opsional)</span></label>
-                                <input type="text" name="nip" value="{{ old('nip') }}" placeholder="Nomor Induk Pegawai"
-                                    class="w-full px-3 py-2 bg-slate-800/50 border border-slate-700/50 rounded-lg text-white placeholder-gray-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all">
                             </div>
 
                             <div class="grid grid-cols-2 gap-2">

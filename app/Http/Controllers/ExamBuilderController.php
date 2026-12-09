@@ -16,9 +16,10 @@ class ExamBuilderController extends Controller
     {
         $this->authorize('viewAny', Exam::class);
         $user = $request->user();
-        
-        $query = Exam::with(['subject', 'creator'])->latest();
-        
+
+        $query = Exam::with(['subject', 'creator', 'participants.schoolClass'])
+            ->withCount(['examQuestions', 'attempts']);
+
         if ($user->hasRole('guru')) {
             $query->where(function ($q) use ($user) {
                 $q->where('created_by', $user->id);
@@ -29,9 +30,105 @@ class ExamBuilderController extends Controller
                 }
             });
         }
-        
-        $exams = $query->paginate(15);
-        return view('exams.index', compact('exams'));
+
+        if ($request->filled('search')) {
+            $search = trim((string) $request->search);
+            $query->where(function ($q) use ($search) {
+                $q->where('title', 'like', "%{$search}%")
+                  ->orWhere('code', 'like', "%{$search}%")
+                  ->orWhere('token', 'like', "%{$search}%");
+            });
+        }
+
+        if ($request->filled('subject_id')) {
+            $query->where('subject_id', $request->subject_id);
+        }
+
+        if ($request->filled('grade')) {
+            $query->where('grade', $request->grade);
+        }
+
+        if ($request->filled('school_class_id')) {
+            $classId = (int) $request->school_class_id;
+            $query->whereHas('participants', fn ($q) => $q->where('school_class_id', $classId));
+        }
+
+        if ($request->filled('year')) {
+            $yr = (int) $request->year;
+            $query->where(function ($q) use ($yr) {
+                $q->whereYear('start_at', $yr)
+                  ->orWhere(function ($q2) use ($yr) {
+                      $q2->whereNull('start_at')->whereYear('created_at', $yr);
+                  });
+            });
+        }
+
+        if ($request->filled('date')) {
+            $query->whereDate('start_at', $request->date);
+        }
+
+        $allExams = $query->orderByDesc('start_at')->orderByDesc('created_at')->get();
+
+        if ($request->filled('exam_type')) {
+            $targetType = strtoupper(trim((string) $request->exam_type));
+            $allExams = $allExams->filter(fn (Exam $e) => $e->exam_type_label === $targetType)->values();
+        }
+
+        if ($request->filled('status')) {
+            $statusFilter = strtoupper(trim((string) $request->status));
+            $allExams = $allExams->filter(fn (Exam $e) => $e->dynamic_status === $statusFilter)->values();
+        }
+
+        // Separate Active / Upcoming / Draft vs Past / Ended / Old Exams
+        $activeAndUpcomingExams = $allExams->reject(fn (Exam $e) => $e->is_past_exam)
+            ->sortBy(function (Exam $e) {
+                $priority = match ($e->dynamic_status) {
+                    'ONGOING', 'OPEN' => 1,
+                    'SCHEDULED' => 2,
+                    'PAUSED' => 3,
+                    'DRAFT', 'REVIEW' => 4,
+                    default => 5,
+                };
+                $ts = $e->start_at?->timestamp ?? $e->created_at?->timestamp ?? 0;
+                return sprintf('%d-%012d', $priority, $priority <= 2 ? $ts : (999999999999 - $ts));
+            })
+            ->values();
+
+        $pastExams = $allExams->filter(fn (Exam $e) => $e->is_past_exam)
+            ->sortByDesc(fn (Exam $e) => $e->end_at?->timestamp ?? $e->created_at?->timestamp ?? 0)
+            ->values();
+
+        if ($user->hasRole('guru') && $user->teacher) {
+            $subjects = $user->teacher->subjects()->where('is_active', true)->orderBy('name')->get();
+            $classes = $user->teacher->classes()->orderBy('name')->get();
+        } else {
+            $subjects = \App\Models\Subject::where('is_active', true)->orderBy('name')->get();
+            $classes = \App\Models\SchoolClass::orderBy('name')->get();
+        }
+
+        $yearExpr = DB::getDriverName() === 'sqlite' ? "strftime('%Y', COALESCE(start_at, created_at))" : 'YEAR(COALESCE(start_at, created_at))';
+        $availableYears = Exam::query()
+            ->selectRaw("DISTINCT {$yearExpr} as yr")
+            ->pluck('yr')
+            ->filter()
+            ->map(fn ($y) => (int) $y)
+            ->push((int) now()->year)
+            ->unique()
+            ->sortDesc()
+            ->values();
+
+        $hasActiveFilter = $request->hasAny(['search', 'subject_id', 'exam_type', 'grade', 'school_class_id', 'year', 'date', 'status'])
+            && collect($request->only(['search', 'subject_id', 'exam_type', 'grade', 'school_class_id', 'year', 'date', 'status']))->filter(fn ($v) => filled($v))->isNotEmpty();
+
+        return view('exams.index', [
+            'exams' => $allExams,
+            'activeExams' => $activeAndUpcomingExams,
+            'pastExams' => $pastExams,
+            'subjects' => $subjects,
+            'classes' => $classes,
+            'availableYears' => $availableYears,
+            'hasActiveFilter' => $hasActiveFilter,
+        ]);
     }
 
     public function create()
@@ -82,6 +179,9 @@ class ExamBuilderController extends Controller
             'review_summary' => 'boolean',
         ]);
 
+        $this->ensureTeacherOwnsSubject($request->user(), (int) $validated['subject_id']);
+
+        $validated['exam_type'] = !empty($validated['exam_type']) ? strtoupper(trim($validated['exam_type'])) : 'ASAS';
         $validated['token'] = strtoupper(Str::random(6));
         $validated['status'] = 'DRAFT';
         $validated['created_by'] = auth()->id();
@@ -160,9 +260,13 @@ class ExamBuilderController extends Controller
             'review_summary' => 'boolean',
         ]);
 
+        $this->ensureTeacherOwnsSubject($request->user(), (int) $validated['subject_id']);
+
+        $validated['exam_type'] = !empty($validated['exam_type']) ? strtoupper(trim($validated['exam_type'])) : ($exam->exam_type ?: 'ASAS');
+        $oldValues = $exam->only(['title', 'subject_id', 'exam_type', 'duration', 'start_at', 'end_at', 'review_summary']);
         $exam->update($validated);
 
-        AuditLog::record('exam.update', $exam, null, $exam->toArray(), 'success', 'Informasi dasar ujian diperbarui');
+        AuditLog::record('exam.update', $exam, $oldValues, $exam->only(['title', 'subject_id', 'exam_type', 'duration', 'start_at', 'end_at', 'review_summary']), 'success', 'Informasi dasar ujian diperbarui');
 
         if ($request->wantsJson()) {
             return response()->json([
@@ -182,10 +286,12 @@ class ExamBuilderController extends Controller
             abort(403, 'Peserta tidak dapat diubah karena ujian sudah berjalan atau dipublikasikan. (Jeda ujian terlebih dahulu)');
         }
 
+        $maxParticipantsBatch = (int) config('security.bulk_limits.max_exam_participants_batch', 500);
+
         $validated = $request->validate([
-            'school_class_ids' => 'nullable|array',
+            'school_class_ids' => 'nullable|array|max:100',
             'school_class_ids.*' => 'exists:school_classes,id',
-            'student_ids' => 'nullable|array',
+            'student_ids' => "nullable|array|max:{$maxParticipantsBatch}",
             'student_ids.*' => 'exists:students,id',
         ]);
 
@@ -229,12 +335,34 @@ class ExamBuilderController extends Controller
             abort(403, 'Soal tidak dapat diubah karena ujian sudah berjalan atau dipublikasikan. (Jeda ujian terlebih dahulu)');
         }
 
+        $maxExamQuestions = (int) config('security.bulk_limits.max_exam_questions', 200);
+
         $validated = $request->validate([
-            'questions' => 'required|array',
+            'questions' => "required|array|max:{$maxExamQuestions}",
             'questions.*.question_version_id' => 'required|exists:question_versions,id',
             'questions.*.order' => 'required|integer',
-            'questions.*.weight' => 'required|numeric',
+            'questions.*.weight' => 'required|numeric|min:0',
         ]);
+
+        $requestedVersionIds = collect($validated['questions'])
+            ->pluck('question_version_id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $versions = \App\Models\QuestionVersion::with('question.questionBank')
+            ->whereIn('id', $requestedVersionIds)
+            ->get();
+
+        if ($versions->count() !== $requestedVersionIds->count()) {
+            abort(403, 'Terdapat versi soal yang tidak valid.');
+        }
+
+        foreach ($versions as $qv) {
+            if (!$qv->question || !$request->user()->can('view', $qv->question)) {
+                abort(403, 'Anda tidak diizinkan menambahkan soal dari bank soal milik guru lain.');
+            }
+        }
 
         DB::transaction(function () use ($validated, $exam) {
             $exam->examQuestions()->delete();
@@ -431,5 +559,35 @@ class ExamBuilderController extends Controller
         );
 
         return redirect()->route('exams.index')->with('success', "Ujian \"{$examTitle}\" berhasil dihapus permanen.");
+    }
+
+    public function regenerateToken(Request $request, Exam $exam)
+    {
+        if (! $request->user()->can('update', $exam) && ! $request->user()->can('schedule', $exam)) {
+            abort(403, 'Anda tidak berwenang mengubah token ujian ini.');
+        }
+
+        $exam->update([
+            'token' => strtoupper(Str::random(6)),
+        ]);
+
+        AuditLog::record(
+            'exam.token_regenerated',
+            $exam,
+            null,
+            ['exam_id' => $exam->id],
+            'success',
+            'Token ujian diregenerasi ulang'
+        );
+
+        return back()->with('success', 'Token ujian berhasil diperbarui.');
+    }
+
+    private function ensureTeacherOwnsSubject(\App\Models\User $user, int $subjectId): void
+    {
+        if ($user->hasRole('guru') && $user->teacher && $user->teacher->subjects()->exists()) {
+            $ownsSubject = $user->teacher->subjects()->where('subjects.id', $subjectId)->exists();
+            abort_unless($ownsSubject, 403, 'Anda tidak memiliki akses pengampu pada mata pelajaran ini.');
+        }
     }
 }

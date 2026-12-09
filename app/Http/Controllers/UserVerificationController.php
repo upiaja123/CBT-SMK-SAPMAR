@@ -17,9 +17,8 @@ class UserVerificationController extends Controller
         // Only Super Admin or users with manage permissions should access this
         $this->authorize('users.manage');
 
-        // Get all inactive users who registered via Google
+        // Get all inactive users awaiting verification (both web registration and Google OAuth)
         $pendingUsers = User::where('status', 'inactive')
-            ->whereNotNull('google_id')
             ->latest()
             ->paginate(15);
 
@@ -89,6 +88,15 @@ class UserVerificationController extends Controller
 
             // Activate user
             $user->update(['status' => 'active']);
+
+            \App\Models\AuditLog::record(
+                'user.verified',
+                $user,
+                ['status' => 'inactive'],
+                ['status' => 'active', 'role' => $role],
+                'success',
+                "Verifikasi dan aktivasi akun sebagai {$role}"
+            );
         });
 
         return redirect()->route('users.verifications.index')
@@ -100,9 +108,19 @@ class UserVerificationController extends Controller
         $this->authorize('users.manage');
 
         DB::transaction(function () use ($user) {
+            $oldValues = $user->only(['id', 'name', 'email', 'username', 'status']);
             $user->student()->delete();
             $user->teacher()->delete();
             $user->delete();
+
+            \App\Models\AuditLog::record(
+                'user.verification_rejected',
+                null,
+                $oldValues,
+                null,
+                'success',
+                'Pendaftaran akun ditolak dan dihapus'
+            );
         });
 
         return redirect()->route('users.verifications.index')

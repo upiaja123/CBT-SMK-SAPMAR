@@ -111,7 +111,8 @@ class MonitoringRealtimeTest extends TestCase
         
         $exam = Exam::factory()->create(['created_by' => $owner->id]);
         
-        $this->assertTrue($this->simulateChannelAuth($owner, 'private-exam.' . $exam->id . '.monitoring'));
+        // RBAC policy restricts monitoring solely to Admin & assigned Proctor
+        $this->assertFalse($this->simulateChannelAuth($owner, 'private-exam.' . $exam->id . '.monitoring'));
     }
 
     public function test_meaningful_presence_state_change_broadcasts()

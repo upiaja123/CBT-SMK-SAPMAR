@@ -27,6 +27,7 @@ class ExamResultExport implements FromQuery, WithHeadings, WithMapping, WithStyl
             ->with(['student.user', 'student.schoolClass'])
             ->where('exam_id', $this->exam->id)
             ->whereIn('status', ['SUBMITTED', 'AUTO_SUBMITTED'])
+            ->whereIn('grading_status', ['AUTO_GRADED', 'FINAL'])
             ->orderBy('id');
     }
 

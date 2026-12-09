@@ -40,9 +40,13 @@ class ExamProctorControlController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
+        $fresh = $attempt->fresh();
+
         return response()->json([
-            'message' => 'Extra time added successfully.',
-            'deadline_at' => $attempt->fresh()->deadline_at?->toIso8601String(),
+            'message' => "Waktu ujian berhasil ditambah +{$validated['minutes']} menit.",
+            'status' => $fresh->status,
+            'is_locked' => $fresh->is_locked,
+            'deadline_at' => $fresh->deadline_at?->toIso8601String(),
         ]);
     }
 
@@ -61,7 +65,14 @@ class ExamProctorControlController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        return response()->json(['message' => 'Attempt locked.']);
+        $fresh = $attempt->fresh();
+
+        return response()->json([
+            'message' => 'Sesi ujian peserta berhasil dikunci.',
+            'status' => $fresh->status,
+            'is_locked' => $fresh->is_locked,
+            'lock_reason' => $fresh->lock_reason,
+        ]);
     }
 
     public function unlock(Request $request, Exam $exam, ExamAttempt $attempt)
@@ -75,7 +86,13 @@ class ExamProctorControlController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        return response()->json(['message' => 'Attempt unlocked.']);
+        $fresh = $attempt->fresh();
+
+        return response()->json([
+            'message' => 'Kunci sesi ujian peserta berhasil dibuka.',
+            'status' => $fresh->status,
+            'is_locked' => $fresh->is_locked,
+        ]);
     }
 
     public function forceSubmit(Request $request, Exam $exam, ExamAttempt $attempt)
@@ -89,6 +106,12 @@ class ExamProctorControlController extends Controller
             return response()->json(['message' => $e->getMessage()], 422);
         }
 
-        return response()->json(['message' => 'Attempt force-submitted successfully.']);
+        $fresh = $attempt->fresh();
+
+        return response()->json([
+            'message' => 'Ujian peserta berhasil dikumpulkan paksa.',
+            'status' => $fresh->status,
+            'is_locked' => $fresh->is_locked,
+        ]);
     }
 }

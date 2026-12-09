@@ -61,10 +61,13 @@ class GradingService
 
                 // Dispatch to type-specific grader using the extracted data
                 $result = $this->gradeQuestionData($snapshot, $answerData);
+                $clampedAwardedScore = $result['awarded_score'] === null
+                    ? null
+                    : min($maxScore, max(0.0, (float) $result['awarded_score']));
 
                 $answer->update([
                     'is_correct' => $result['is_correct'],
-                    'awarded_score' => $result['awarded_score'],
+                    'awarded_score' => $clampedAwardedScore,
                     'max_score' => $maxScore,
                     'grading_status' => $result['grading_status'],
                     'graded_at' => $gradedAt,
@@ -74,9 +77,11 @@ class GradingService
                     $hasEssay = true;
                     $allGraded = false;
                 } else {
-                    $totalScore += $result['awarded_score'];
+                    $totalScore += (float) ($clampedAwardedScore ?? 0);
                 }
             }
+
+            $totalScore = min($maxTotalScore, max(0.0, round($totalScore, 2)));
 
             // 3. Determine attempt-level grading status
             // If there's an essay or question needing manual review, it's WAITING_MANUAL.
@@ -109,7 +114,7 @@ class GradingService
     {
         return match ($snapshot->question_type) {
             'multiple_choice', 'true_false' => $this->gradeMultipleChoice($snapshot, $answerData),
-            'complex_multiple_choice' => $this->gradeMultipleCorrect($snapshot, $answerData),
+            'complex_multiple_choice', 'multiple_correct' => $this->gradeMultipleCorrect($snapshot, $answerData),
             'matching' => $this->gradeMatching($snapshot, $answerData),
             'short_answer' => $this->gradeShortAnswer($snapshot, $answerData),
             'essay' => $this->gradeEssay($snapshot),
@@ -142,11 +147,14 @@ class GradingService
         }
 
         // Option weight is a percentage of the question's total score (0 to 100)
-        $optionWeight = (float) $selectedOption->weight;
-        $awardedScore = round($maxScore * ($optionWeight / 100), 2);
+        $optionWeight = min(100.0, max(0.0, (float) $selectedOption->weight));
+        $awardedScore = min($maxScore, max(0.0, round($maxScore * ($optionWeight / 100), 2)));
 
         // Consider correct if marked as correct or has full weight
         $isCorrect = $selectedOption->is_correct || $optionWeight >= 100;
+        if ($isCorrect && $optionWeight <= 0) {
+            $awardedScore = $maxScore;
+        }
 
         return [
             'is_correct' => $isCorrect,
@@ -156,9 +164,9 @@ class GradingService
     }
 
     /**
-     * Multiple Correct: exact-set match.
-     * Student's selected option_ids must exactly equal the snapshot's correct option IDs.
-     * No partial credit for MVP.
+     * Multiple Correct / Complex Multiple Choice:
+     * Deduplicates selected IDs, awards full score on exact set match, and applies
+     * proportional penalty for wrong selections so choosing all options cannot yield full score.
      */
     protected function gradeMultipleCorrect(AttemptQuestionSnapshot $snapshot, ?array $answerData): array
     {
@@ -172,48 +180,67 @@ class GradingService
         $correctIds = $snapshot->optionSnapshots
             ->where('is_correct', true)
             ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->unique()
             ->sort()
             ->values()
             ->toArray();
 
-        // Student's selection (sorted for comparison)
+        // Student's selection (deduplicated and sorted for comparison)
         $studentIds = collect($answerData['option_ids'])
-            ->map(fn($id) => (int) $id)
+            ->filter(fn ($id) => is_numeric($id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
             ->sort()
             ->values()
             ->toArray();
 
-        $isCorrect = $studentIds === $correctIds;
-
-        // Calculate partial score based on the weight of selected options
-        $selectedOptions = $snapshot->optionSnapshots->whereIn('id', $studentIds);
-        
-        $totalWeight = 0;
-        foreach ($selectedOptions as $opt) {
-            $totalWeight += (float) $opt->weight;
+        if (empty($studentIds)) {
+            return ['is_correct' => false, 'awarded_score' => 0, 'grading_status' => 'AUTO_GRADED'];
         }
 
-        // Awarded score is based on the sum of weights (capped at 100%)
-        // So if total weight is 100, they get maxScore.
-        $totalWeight = min($totalWeight, 100);
-        $awardedScore = round($maxScore * ($totalWeight / 100), 2);
-
-        // If it perfectly matches, ensure they get max score even if weights were set poorly
+        $isCorrect = !empty($correctIds) && $studentIds === $correctIds;
         if ($isCorrect) {
-            $awardedScore = $maxScore;
+            return [
+                'is_correct' => true,
+                'awarded_score' => $maxScore,
+                'grading_status' => 'AUTO_GRADED',
+            ];
         }
+
+        // Calculate partial score from valid options minus proportional penalty for wrong selections
+        $selectedOptions = $snapshot->optionSnapshots->whereIn('id', $studentIds);
+
+        $earnedWeight = 0.0;
+        $wrongSelectedCount = 0;
+
+        foreach ($selectedOptions as $opt) {
+            $optWeight = (float) $opt->weight;
+            if ($opt->is_correct || $optWeight > 0) {
+                $earnedWeight += max(0.0, $optWeight);
+            } else {
+                $wrongSelectedCount++;
+            }
+        }
+
+        $wrongTotal = $snapshot->optionSnapshots
+            ->filter(fn ($opt) => !$opt->is_correct && (float) $opt->weight <= 0)
+            ->count();
+
+        $penaltyPerWrong = $wrongTotal > 0 ? (100.0 / $wrongTotal) : 100.0;
+        $netWeight = max(0.0, min(100.0, $earnedWeight - ($wrongSelectedCount * $penaltyPerWrong)));
+        $awardedScore = min($maxScore, max(0.0, round($maxScore * ($netWeight / 100), 2)));
 
         return [
-            'is_correct' => $isCorrect,
+            'is_correct' => false,
             'awarded_score' => $awardedScore,
             'grading_status' => 'AUTO_GRADED',
         ];
     }
 
     /**
-     * Matching: proportional scoring.
-     * Each correct pair contributes weight × (correct_pairs / total_pairs).
-     * Correct pairs defined in scoring_metadata.pairs on the snapshot.
+     * Matching: proportional scoring with unique left-key enforcement and maxScore cap.
+     * Each unique correct pair contributes weight * (correct_pairs / total_pairs).
      */
     protected function gradeMatching(AttemptQuestionSnapshot $snapshot, ?array $answerData): array
     {
@@ -239,22 +266,43 @@ class GradingService
         // Build a lookup of correct mappings: left -> right
         $correctMap = [];
         foreach ($correctPairs as $pair) {
-            $correctMap[(string) $pair['left']] = (string) $pair['right'];
+            if (is_array($pair) && isset($pair['left'], $pair['right'])) {
+                $correctMap[(string) $pair['left']] = (string) $pair['right'];
+            }
+        }
+
+        $totalValidPairs = count($correctMap);
+        if ($totalValidPairs === 0) {
+            return ['is_correct' => null, 'awarded_score' => 0, 'grading_status' => 'WAITING_MANUAL'];
         }
 
         $correctCount = 0;
+        $seenLeft = [];
+
         foreach ($studentPairs as $pair) {
-            if (!isset($pair['left'], $pair['right'])) continue;
+            if (!is_array($pair) || !isset($pair['left'], $pair['right'])) {
+                continue;
+            }
+            if (!is_scalar($pair['left']) || !is_scalar($pair['right'])) {
+                continue;
+            }
+
             $left = (string) $pair['left'];
+            if (isset($seenLeft[$left])) {
+                continue; // Ignore duplicate left keys to prevent score inflation
+            }
+            $seenLeft[$left] = true;
+
             $right = (string) $pair['right'];
             if (isset($correctMap[$left]) && $correctMap[$left] === $right) {
                 $correctCount++;
             }
         }
 
-        $ratio = $correctCount / $totalPairs;
-        $awardedScore = round($maxScore * $ratio, 2);
-        $isCorrect = $correctCount === $totalPairs;
+        $correctCount = min($correctCount, $totalValidPairs);
+        $ratio = min(1.0, max(0.0, $correctCount / $totalValidPairs));
+        $awardedScore = min($maxScore, max(0.0, round($maxScore * $ratio, 2)));
+        $isCorrect = ($correctCount === $totalValidPairs) && (count($seenLeft) === $totalValidPairs);
 
         return [
             'is_correct' => $isCorrect,

@@ -119,4 +119,14 @@ class User extends Authenticatable
     {
         return $this->hasMany(Exam::class, 'created_by');
     }
+
+    public function devices(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(UserDevice::class);
+    }
+
+    public function deviceSessions(): \Illuminate\Database\Eloquent\Relations\HasMany
+    {
+        return $this->hasMany(DeviceSession::class);
+    }
 }

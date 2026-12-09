@@ -85,7 +85,7 @@ class SystemAdminController extends Controller
             Artisan::call('up');
             return back()->with('success', 'Sistem kembali online (Maintenance Dinonaktifkan).');
         } else {
-            $secret = 'sapmar-admin-123';
+            $secret = \Illuminate\Support\Str::random(32);
             Artisan::call('down', [
                 '--secret' => $secret
             ]);
@@ -113,16 +113,43 @@ class SystemAdminController extends Controller
     public function downloadBackup(Request $request)
     {
         abort_unless(auth()->user()->hasRole('super_admin'), 403, 'Akses ditolak.');
-        
-        $path = $request->query('path');
+
+        $rawPath = (string) $request->query('path', '');
         $diskName = config('backup.backup.destination.disks')[0] ?? 'local';
         /** @var \Illuminate\Filesystem\FilesystemAdapter $disk */
         $disk = Storage::disk($diskName);
+        $backupPath = trim((string) config('backup.backup.name', config('app.name')), '/\\');
 
-        if ($path && $disk->exists($path)) {
-            return $disk->download($path);
+        $normalizedRequested = trim(str_replace('\\', '/', $rawPath), '/');
+        $fileName = basename($normalizedRequested);
+        $expectedPath = $backupPath !== '' ? ($backupPath . '/' . $fileName) : $fileName;
+
+        if (
+            $rawPath === '' ||
+            $fileName === '' ||
+            $fileName === '.' ||
+            $fileName === '..' ||
+            str_contains($rawPath, '..') ||
+            strtolower(pathinfo($fileName, PATHINFO_EXTENSION)) !== 'zip' ||
+            ($normalizedRequested !== $expectedPath && $normalizedRequested !== $fileName)
+        ) {
+            abort(403, 'Akses file backup tidak valid.');
+        }
+
+        if ($disk->exists($expectedPath)) {
+            return $disk->download($expectedPath, $fileName);
         }
 
         return back()->with('error', 'File backup tidak ditemukan.');
+    }
+
+    public function createStorageLink(Request $request): RedirectResponse
+    {
+        abort_unless(auth()->user()->hasRole('super_admin'), 403, 'Akses ditolak.');
+
+        Artisan::call('storage:link');
+        AuditLog::record('system.storage_link', null, null, null, 'success', 'Storage symlink dibuat oleh Super Admin');
+
+        return back()->with('success', 'Folder penyimpanan publik berhasil dihubungkan.');
     }
 }

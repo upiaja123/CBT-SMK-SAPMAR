@@ -30,7 +30,7 @@
 <script>
 (function() {
     // Regex mendeteksi perintah LaTeX umum yang ditulis langsung tanpa tanda dollar ($)
-    const latexPattern = /(?<!\$)\\(?:frac|dfrac|tfrac|sqrt|sum|prod|int|lim|times|div|pm|mp|le|ge|leq|geq|neq|approx|equiv|alpha|beta|gamma|delta|theta|lambda|mu|pi|sigma|phi|omega|Delta|Omega|angle|circ|infty|sin|cos|tan|log|ln|partial|nabla|to|rightarrow|leftarrow)(?:\[[^\]]*\])?(?:\{(?:[^{}]|\{[^{}]*\})*\})*(?:[\^_](?:\{[^{}]*\}|[0-9a-zA-Z]))*(?!\$)/g;
+    const latexPattern = /(?<!\$)\\(?:frac|dfrac|tfrac|sqrt|sum|prod|int|iint|iiint|oint|lim|times|div|cdot|pm|mp|le|ge|leq|geq|neq|approx|equiv|propto|in|notin|subset|subseteq|cup|cap|emptyset|forall|exists|alpha|beta|gamma|delta|varepsilon|zeta|eta|theta|lambda|mu|pi|rho|sigma|tau|varphi|omega|Delta|Theta|Lambda|Sigma|Phi|Omega|angle|circ|infty|sin|cos|tan|log|ln|partial|nabla|to|rightarrow|leftarrow|Rightarrow|Leftrightarrow|vec|bar|hat|overline|underline|mathbb)(?:\[[^\]]*\])?(?:\{(?:[^{}]|\{[^{}]*\})*\})*(?:[\^_](?:\{[^{}]*\}|[0-9a-zA-Z]))*(?!\$)/g;
 
     function cleanNestedMath(text) {
         // Membersihkan tanda $ bertingkat misal: $(3x)^{$\frac{2}{5}$}$ -> $(3x)^{\frac{2}{5}}$
@@ -156,5 +156,56 @@
     window.addEventListener('load', function() {
         setTimeout(() => window.renderAllMath(), 50);
     });
+
+    // Pantau perubahan DOM dinamis (Alpine x-html / navigasi soal ujian / modal)
+    let mathObserverTimer = null;
+    let isRenderingMath = false;
+    const origRenderAllMath = window.renderAllMath;
+    window.renderAllMath = function(target) {
+        isRenderingMath = true;
+        try {
+            origRenderAllMath(target);
+        } finally {
+            setTimeout(() => { isRenderingMath = false; }, 20);
+        }
+    };
+
+    if (typeof MutationObserver !== 'undefined') {
+        const observer = new MutationObserver(function(mutations) {
+            if (isRenderingMath) return;
+            let needsRender = false;
+            for (const m of mutations) {
+                for (const node of m.addedNodes) {
+                    if (node.nodeType !== 1) continue;
+                    if (node.classList && (node.classList.contains('katex') || node.classList.contains('katex-html'))) continue;
+                    if (node.closest && node.closest('.katex, .mq-editable-field, .math-editor, .math-editor-opt')) continue;
+                    if (
+                        node.matches?.('.katex-rendered, [data-formula], .math-render-area') ||
+                        node.querySelector?.('.katex-rendered, [data-formula], .math-render-area') ||
+                        (node.textContent && (node.textContent.includes('$') || node.textContent.includes('\\')))
+                    ) {
+                        needsRender = true;
+                        break;
+                    }
+                }
+                if (needsRender) break;
+            }
+            if (needsRender) {
+                clearTimeout(mathObserverTimer);
+                mathObserverTimer = setTimeout(() => window.renderAllMath(), 35);
+            }
+        });
+
+        const startObserver = () => {
+            if (document.body) {
+                observer.observe(document.body, { childList: true, subtree: true });
+            }
+        };
+        if (document.body) {
+            startObserver();
+        } else {
+            document.addEventListener('DOMContentLoaded', startObserver);
+        }
+    }
 })();
 </script>

@@ -26,24 +26,27 @@ class ExportControllerTest extends TestCase
         parent::setUp();
         
         $this->seed(RolePermissionSeeder::class);
+        $this->withSession(['auth.password_confirmed_at' => time()]);
     }
 
     public function test_admin_can_export_exam_excel()
     {
+        \Illuminate\Support\Carbon::setTestNow('2026-12-01 10:00:00');
         Excel::fake();
         
         $admin = User::factory()->create();
         $admin->assignRole('super_admin');
 
-        $exam = Exam::factory()->create();
+        $exam = Exam::factory()->create(['title' => 'Ujian Matematika Semester']);
 
         $response = $this->actingAs($admin)
             ->get(route('exports.exams.excel', $exam));
 
         $response->assertStatus(200);
-        Excel::assertDownloaded('Hasil_Ujian_' . str_replace(' ', '_', $exam->title) . '_' . date('Ymd_His') . '.xlsx', function(ExamResultExport $export) {
+        Excel::assertDownloaded('Hasil_Ujian_Ujian_Matematika_Semester_' . now()->format('Ymd_His') . '.xlsx', function(ExamResultExport $export) {
             return true;
         });
+        \Illuminate\Support\Carbon::setTestNow();
         
         $this->assertDatabaseHas('audit_logs', [
             'action' => 'export_exam_excel',

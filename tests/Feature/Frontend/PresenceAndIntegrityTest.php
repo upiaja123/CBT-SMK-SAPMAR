@@ -154,7 +154,15 @@ class PresenceAndIntegrityTest extends TestCase
                 'occurred_at' => now()->toIso8601String(),
             ]);
 
-        $response = $this->actingAs($this->teacherUser)
+        $admin = User::factory()->create(['status' => 'active']);
+        $admin->assignRole('super_admin');
+
+        // Teacher is blocked from monitoring; Admin can view monitoring data
+        $this->actingAs($this->teacherUser)
+            ->getJson(route('exams.monitoring.index', $this->exam))
+            ->assertForbidden();
+
+        $response = $this->actingAs($admin)
             ->getJson(route('exams.monitoring.index', $this->exam));
 
         $response->assertStatus(200);

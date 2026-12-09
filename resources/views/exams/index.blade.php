@@ -1,152 +1,186 @@
 <x-app-layout>
+    @php
+        $pastCount = $pastExams->count();
+        $defaultTab = (request('tab') === 'past' || (in_array(request('status'), ['ENDED', 'ARCHIVED']) || ($hasActiveFilter && $activeExams->isEmpty() && $pastExams->isNotEmpty())))
+            ? 'past'
+            : 'active';
+
+        $activeBySubject = $activeExams->groupBy(fn($e) => $e->subject?->name ?? 'Lainnya');
+        $pastByYear = $pastExams->groupBy(fn($e) => ($e->start_at ?? $e->created_at)?->format('Y') ?? 'Lainnya');
+    @endphp
+
     <x-slot name="header">
-        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
             <h2 class="font-semibold text-xl text-sapta-900 leading-tight">
-                {{ __('Daftar Ujian (Exams)') }}
+                {{ __('Daftar Ujian') }}
             </h2>
             @can('create', App\Models\Exam::class)
-@unless(auth()->user()->hasRole('kurikulum'))
-            <div class="mt-4 sm:mt-0">
-                <a href="{{ route('exams.create') }}" class="inline-flex items-center px-4 py-2 bg-sapta-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase tracking-widest hover:bg-sapta-700 focus:bg-sapta-700 active:bg-sapta-900 focus:outline-none focus:ring-2 focus:ring-sapta-500 transition ease-in-out duration-150">
-                    <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"></path></svg>
-                    Buat Ujian Baru
-                </a>
-            </div>
-@endunless
+                @unless(auth()->user()->hasRole('kurikulum'))
+                    <a href="{{ route('exams.create') }}"
+                       class="inline-flex items-center gap-1.5 px-4 py-2 bg-sapta-600 hover:bg-sapta-700 rounded-lg font-semibold text-xs text-white uppercase tracking-wider shadow-xs transition">
+                        <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+                        Buat Ujian Baru
+                    </a>
+                @endunless
             @endcan
         </div>
     </x-slot>
 
-    <div class="py-12">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
-            
-            <div class="bg-white overflow-hidden shadow-sm sm:rounded-lg">
-                <div class="p-6 text-gray-900">
-                    @if($exams->count() > 0)
-                        <div class="overflow-x-auto">
-                            <table class="min-w-full divide-y divide-gray-200 hidden md:table">
-                                <thead class="bg-gray-50">
-                                    <tr>
-                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Kode</th>
-                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Judul Ujian</th>
-                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Mata Pelajaran</th>
-                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Durasi</th>
-                                        <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Status</th>
-                                        <th class="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Aksi</th>
-                                    </tr>
-                                </thead>
-                                <tbody class="bg-white divide-y divide-gray-200">
-                                    @foreach($exams as $exam)
-                                        <tr>
-                                            <td class="px-6 py-4 whitespace-nowrap text-sm font-bold text-gray-900">
-                                                {{ $exam->code }}
-                                            </td>
-                                            <td class="px-6 py-4 text-sm text-gray-900">
-                                                <a href="{{ route('exams.show', $exam) }}" class="hover:text-sapta-600 font-medium">
-                                                    {{ $exam->title }}
-                                                </a>
-                                                <div class="text-xs text-gray-400 mt-1">
-                                                    Dibuat oleh: {{ $exam->creator->name }}
-                                                </div>
-                                            </td>
-                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                                <span class="bg-gray-100 text-gray-800 text-xs px-2 py-1 rounded">{{ $exam->subject->code }}</span>
-                                                @if($exam->grade)
-                                                    <span class="text-xs ml-1">Kls {{ $exam->grade }}</span>
-                                                @endif
-                                            </td>
-                                            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                                                {{ $exam->duration }} Menit
-                                            </td>
-                                            <td class="px-6 py-4 whitespace-nowrap">
-                                                <span class="px-2 inline-flex text-xs leading-5 font-semibold rounded-full 
-                                                    {{ $exam->dynamic_status === 'ONGOING' || $exam->dynamic_status === 'OPEN' ? 'bg-green-100 text-green-800' : '' }}
-                                                    {{ $exam->dynamic_status === 'DRAFT' ? 'bg-gray-100 text-gray-800' : '' }}
-                                                    {{ $exam->dynamic_status === 'SCHEDULED' ? 'bg-blue-100 text-blue-800' : '' }}
-                                                    {{ $exam->dynamic_status === 'PAUSED' ? 'bg-orange-100 text-orange-800' : '' }}
-                                                    {{ $exam->dynamic_status === 'ENDED' || $exam->dynamic_status === 'ARCHIVED' ? 'bg-red-100 text-red-800' : '' }}">
-                                                    {{ $exam->dynamic_status }}
-                                                </span>
-                                            </td>
-                                            <td class="px-6 py-4 text-right align-middle">
-                                                <div class="flex flex-wrap justify-end gap-2">
-                                                    <a href="{{ route('exams.show', $exam) }}" class="inline-flex items-center justify-center px-2.5 py-1 text-xs font-medium rounded text-white bg-indigo-600 hover:bg-indigo-700 shadow-sm">Detail</a>
-                                                    @if($exam->status === 'DRAFT')
-                                                        @can('update', $exam)
-                                                            <a href="{{ route('exams.edit', $exam) }}" class="inline-flex items-center justify-center px-2.5 py-1 text-xs font-medium rounded text-white bg-yellow-500 hover:bg-yellow-600 shadow-sm">Edit</a>
-                                                        @endcan
-                                                        @can('forceDelete', $exam)
-                                                        <form action="{{ route('exams.force_destroy', $exam) }}" method="POST" onsubmit="return confirm('âš ï¸ HAPUS PERMANEN?\n\nUjian \"{{ addslashes($exam->title) }}\" beserta semua data peserta dan jawaban akan dihapus selamanya!\n\nLanjutkan?')">
-                                                            @csrf
-                                                            @method('DELETE')
-                                                            <button type="submit" class="inline-flex items-center justify-center px-2.5 py-1 text-xs font-medium rounded text-white bg-red-600 hover:bg-red-700 shadow-sm">Hapus</button>
-                                                        </form>
-                                                        @endcan
-                                                    @endif
-                                                </div>
-                                            </td>
-                                        </tr>
-                                    @endforeach
-                                </tbody>
-                            </table>
+    <div class="py-6" x-data="{ activeTab: '{{ $defaultTab }}' }">
+        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-5">
 
-                            <!-- Mobile Cards -->
-                            <div class="md:hidden space-y-4">
-                                @foreach($exams as $exam)
-                                    <div class="border border-gray-200 rounded-lg p-4 bg-white">
-                                        <div class="flex justify-between items-start mb-2">
-                                            <span class="font-bold text-gray-900">{{ $exam->code }}</span>
-                                            <span class="px-2 py-1 text-xs font-semibold rounded-full 
-                                                    {{ $exam->dynamic_status === 'ONGOING' || $exam->dynamic_status === 'OPEN' ? 'bg-green-100 text-green-800' : '' }}
-                                                    {{ $exam->dynamic_status === 'DRAFT' ? 'bg-gray-100 text-gray-800' : '' }}
-                                                    {{ $exam->dynamic_status === 'SCHEDULED' ? 'bg-blue-100 text-blue-800' : '' }}
-                                                    {{ $exam->dynamic_status === 'PAUSED' ? 'bg-orange-100 text-orange-800' : '' }}
-                                                    {{ $exam->dynamic_status === 'ENDED' || $exam->dynamic_status === 'ARCHIVED' ? 'bg-red-100 text-red-800' : '' }}">
-                                                    {{ $exam->dynamic_status }}
-                                            </span>
-                                        </div>
-                                        <div class="text-sm text-gray-900 mb-2 font-medium">
-                                            <a href="{{ route('exams.show', $exam) }}">{{ $exam->title }}</a>
-                                        </div>
-                                        <div class="text-xs text-gray-500 mb-2">
-                                            {{ $exam->subject->name }} &bull; {{ $exam->duration }} Menit
-                                        </div>
-                                        <div class="flex justify-end border-t pt-2 mt-2">
-                                            <a href="{{ route('exams.show', $exam) }}" class="text-indigo-600 hover:text-indigo-900 text-sm font-medium">Detail</a>
-                                            @if($exam->status === 'DRAFT')
-                                                @can('update', $exam)
-                                                    <span class="text-gray-300 mx-2">|</span>
-                                                    <a href="{{ route('exams.edit', $exam) }}" class="text-yellow-600 hover:text-yellow-900 text-sm font-medium">Edit</a>
-                                                @endcan
-                                            @endif
-                                        </div>
-                                    </div>
-                                @endforeach
-                            </div>
-                        </div>
-                    @else
-                        <div class="text-center py-12">
-                            <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
-                            <h3 class="mt-2 text-sm font-medium text-gray-900">Belum ada Ujian</h3>
-                            <p class="mt-1 text-sm text-gray-500">Buat ujian baru melalui Exam Builder.</p>
-                            @can('create', App\Models\Exam::class)
-@unless(auth()->user()->hasRole('kurikulum'))
-                            <div class="mt-6">
-                                <a href="{{ route('exams.create') }}" class="inline-flex items-center px-4 py-2 bg-sapta-600 border border-transparent rounded-md font-semibold text-xs text-white uppercase hover:bg-sapta-700">
-                                    Buat Ujian Baru
-                                </a>
-                            </div>
-@endunless
-                            @endcan
-                        </div>
-                    @endif
-
-                    <div class="mt-6">
-                        {{ $exams->links() }}
-                    </div>
+            @if(session('success'))
+                <div class="px-4 py-3 bg-emerald-50 border border-emerald-300 text-emerald-800 rounded-xl text-sm font-medium">
+                    {{ session('success') }}
                 </div>
+            @endif
+
+            <!-- Compact Filter Bar -->
+            <div class="bg-white rounded-xl border border-gray-200 shadow-xs p-4">
+                <form method="GET" action="{{ route('exams.index') }}" class="space-y-3">
+                    <input type="hidden" name="tab" :value="activeTab">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                        <input type="text" name="search" value="{{ request('search') }}"
+                               placeholder="Cari judul, kode, atau token..."
+                               class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+
+                        <select name="exam_type" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                            <option value="">Semua Tipe (ASAS &amp; ASTS)</option>
+                            <option value="ASAS" {{ request('exam_type') === 'ASAS' ? 'selected' : '' }}>ASAS</option>
+                            <option value="ASTS" {{ request('exam_type') === 'ASTS' ? 'selected' : '' }}>ASTS</option>
+                            <option value="UMUM" {{ request('exam_type') === 'UMUM' ? 'selected' : '' }}>Lainnya</option>
+                        </select>
+
+                        <select name="subject_id" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                            <option value="">Semua Mapel</option>
+                            @foreach($subjects as $subject)
+                                <option value="{{ $subject->id }}" {{ (string) request('subject_id') === (string) $subject->id ? 'selected' : '' }}>
+                                    {{ $subject->name }}
+                                </option>
+                            @endforeach
+                        </select>
+
+                        <select name="status" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                            <option value="">Semua Status</option>
+                            <option value="ONGOING" {{ request('status') === 'ONGOING' ? 'selected' : '' }}>Berlangsung</option>
+                            <option value="SCHEDULED" {{ request('status') === 'SCHEDULED' ? 'selected' : '' }}>Akan Berlangsung</option>
+                            <option value="DRAFT" {{ request('status') === 'DRAFT' ? 'selected' : '' }}>Draft</option>
+                            <option value="PAUSED" {{ request('status') === 'PAUSED' ? 'selected' : '' }}>Dijeda</option>
+                            <option value="ENDED" {{ request('status') === 'ENDED' ? 'selected' : '' }}>Sudah Selesai</option>
+                        </select>
+
+                        <select name="grade" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                            <option value="">Semua Tingkat</option>
+                            <option value="X" {{ request('grade') === 'X' ? 'selected' : '' }}>Kelas X</option>
+                            <option value="XI" {{ request('grade') === 'XI' ? 'selected' : '' }}>Kelas XI</option>
+                            <option value="XII" {{ request('grade') === 'XII' ? 'selected' : '' }}>Kelas XII</option>
+                        </select>
+
+                        <select name="school_class_id" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                            <option value="">Semua Rombel</option>
+                            @foreach($classes as $cls)
+                                <option value="{{ $cls->id }}" {{ (string) request('school_class_id') === (string) $cls->id ? 'selected' : '' }}>
+                                    {{ $cls->name }}
+                                </option>
+                            @endforeach
+                        </select>
+
+                        <select name="year" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                            <option value="">Semua Tahun</option>
+                            @foreach($availableYears as $yr)
+                                <option value="{{ $yr }}" {{ (string) request('year') === (string) $yr ? 'selected' : '' }}>{{ $yr }}</option>
+                            @endforeach
+                        </select>
+
+                        <div class="flex gap-2">
+                            <input type="date" name="date" value="{{ request('date') }}"
+                                   class="flex-1 text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                            @if($hasActiveFilter)
+                                <a href="{{ route('exams.index') }}" class="px-3 py-2 rounded-lg border border-gray-300 text-xs font-semibold text-gray-600 hover:bg-gray-50 flex items-center">Reset</a>
+                            @endif
+                            <button type="submit" class="px-4 py-2 rounded-lg bg-sapta-900 hover:bg-sapta-800 text-xs font-semibold text-white">Filter</button>
+                        </div>
+                    </div>
+                </form>
             </div>
-            
+
+            <!-- Tabs -->
+            <div class="flex flex-wrap items-center gap-2 border-b border-gray-200 pb-3">
+                <button type="button"
+                        @click="activeTab = 'active'"
+                        :class="activeTab === 'active' ? 'bg-sapta-900 text-white' : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50'"
+                        class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-2 transition">
+                    <span>Ujian Aktif &amp; Mendatang</span>
+                    <span class="px-2 py-0.5 rounded-full text-xs"
+                          :class="activeTab === 'active' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-700'">
+                        {{ $activeExams->count() }}
+                    </span>
+                </button>
+
+                <button type="button"
+                        @click="activeTab = 'past'"
+                        :class="activeTab === 'past' ? 'bg-gray-800 text-white' : 'bg-white text-gray-700 border border-gray-200 hover:bg-gray-50'"
+                        class="px-4 py-2 rounded-lg text-xs sm:text-sm font-bold flex items-center gap-2 transition">
+                    <span>Riwayat Ujian Lama</span>
+                    <span class="px-2 py-0.5 rounded-full text-xs"
+                          :class="activeTab === 'past' ? 'bg-white/20 text-white' : 'bg-gray-100 text-gray-700'">
+                        {{ $pastCount }}
+                    </span>
+                </button>
+            </div>
+
+            <!-- TAB 1: ACTIVE / UPCOMING -->
+            <div x-show="activeTab === 'active'" class="space-y-4">
+                @forelse($activeBySubject as $subjectName => $subjectExams)
+                    <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
+                        <div class="px-4 py-3 bg-gray-50 border-b border-gray-200 flex items-center justify-between">
+                            <h3 class="text-sm font-bold text-gray-900">{{ $subjectName }}</h3>
+                            <span class="text-xs text-gray-500">{{ $subjectExams->count() }} Ujian</span>
+                        </div>
+                        <div class="p-4 grid grid-cols-1 lg:grid-cols-2 gap-3 bg-gray-50/30">
+                            @foreach($subjectExams as $exam)
+                                @include('exams.partials.exam-card', ['exam' => $exam])
+                            @endforeach
+                        </div>
+                    </div>
+                @empty
+                    <div class="bg-white rounded-xl border border-gray-200 p-10 text-center text-sm text-gray-500">
+                        Tidak ada ujian aktif atau terjadwal.
+                        @if($pastCount > 0)
+                            Lihat <button type="button" @click="activeTab = 'past'" class="text-sapta-700 font-semibold underline">Riwayat Ujian Lama ({{ $pastCount }})</button>.
+                        @endif
+                    </div>
+                @endforelse
+            </div>
+
+            <!-- TAB 2: PAST EXAMS -->
+            <div x-show="activeTab === 'past'" style="display: none;" class="space-y-4">
+                @forelse($pastByYear as $yearLabel => $yearExams)
+                    <div class="bg-white rounded-xl border border-gray-200 overflow-hidden">
+                        <div class="px-4 py-2.5 bg-gray-800 text-white flex items-center justify-between text-sm font-bold">
+                            <span>Tahun {{ $yearLabel }}</span>
+                            <span class="text-xs font-normal text-gray-300">{{ $yearExams->count() }} Ujian</span>
+                        </div>
+                        <div class="p-4 space-y-4 bg-gray-50/40">
+                            @foreach($yearExams->groupBy(fn($e) => $e->subject?->name ?? 'Lainnya') as $subjName => $subjExams)
+                                <div>
+                                    <h4 class="text-xs font-bold text-gray-700 uppercase tracking-wider mb-2">{{ $subjName }}</h4>
+                                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-3">
+                                        @foreach($subjExams as $exam)
+                                            @include('exams.partials.exam-card', ['exam' => $exam])
+                                        @endforeach
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                @empty
+                    <div class="bg-white rounded-xl border border-gray-200 p-10 text-center text-sm text-gray-500">
+                        Belum ada riwayat ujian selesai.
+                    </div>
+                @endforelse
+            </div>
+
         </div>
     </div>
 </x-app-layout>

@@ -91,9 +91,19 @@ class ExamAttemptPolicy
             return $examAttempt->student_id === $student->id;
         }
 
-        // Admin/Guru viewing specific attempt result
+        // Admin/Guru/Kurikulum viewing specific attempt result
         if ($user->hasRole('guru')) {
-            return $examAttempt->exam->created_by === $user->id;
+            if ($examAttempt->exam->created_by === $user->id) {
+                return true;
+            }
+            if ($user->teacher) {
+                return $user->teacher->subjects()->where('subjects.id', $examAttempt->exam->subject_id)->exists();
+            }
+            return false;
+        }
+
+        if ($user->hasRole('kurikulum')) {
+            return !is_null($examAttempt->exam->results_published_at);
         }
 
         return $user->hasRole('super_admin');

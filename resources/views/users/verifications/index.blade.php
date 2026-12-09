@@ -3,8 +3,8 @@
 
     <div class="mb-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-            <h2 class="text-xl font-bold text-gray-800">Verifikasi Pendaftar Google</h2>
-            <p class="text-sm text-gray-500">Kelola akun baru yang mendaftar via Google Login.</p>
+            <h2 class="text-xl font-bold text-gray-800">Verifikasi Pendaftar Akun Baru</h2>
+            <p class="text-sm text-gray-500">Kelola akun baru yang mendaftar melalui formulir registrasi maupun Google Login.</p>
         </div>
     </div>
 
@@ -30,7 +30,7 @@
                         <tr class="hover:bg-gray-50/50 transition">
                             <td class="px-6 py-4">
                                 <div class="flex items-center gap-3">
-                                    <img src="{{ $item->avatar }}" alt="" class="w-8 h-8 rounded-full bg-gray-200">
+                                    <img src="{{ $item->google_id ? $item->avatar : $item->avatar_url }}" alt="" class="w-8 h-8 rounded-full bg-gray-200">
                                     <div>
                                         <p class="font-semibold text-gray-900">{{ $item->name }}</p>
                                         <p class="font-mono text-xs text-sapta-600">{{ $item->username }}</p>
@@ -41,7 +41,7 @@
                             <td class="px-6 py-4 text-xs text-gray-500">{{ $item->created_at->diffForHumans() }}</td>
                             <td class="px-6 py-4 text-right align-middle">
                                 <div class="flex flex-wrap justify-end gap-2">
-                                    <button type="button" onclick="openVerifyModal({{ $item->id }}, '{{ addslashes($item->name) }}')" class="inline-flex items-center justify-center px-3 py-1.5 text-xs font-medium rounded text-white bg-green-600 hover:bg-green-700 shadow-sm">
+                                    <button type="button" data-user-id="{{ $item->id }}" data-user-name="{{ $item->name }}" onclick="openVerifyModal(this.dataset.userId, this.dataset.userName)" class="inline-flex items-center justify-center px-3 py-1.5 text-xs font-medium rounded text-white bg-green-600 hover:bg-green-700 shadow-sm">
                                         Verifikasi
                                     </button>
                                     <form action="{{ route('users.verifications.destroy', $item) }}" method="POST" class="m-0" onsubmit="return confirm('Tolak dan hapus akun ini?')">

@@ -2,10 +2,12 @@
 
 namespace Tests\Feature\Frontend;
 
+use App\Models\Exam;
+use App\Models\Subject;
+use App\Models\Teacher;
 use App\Models\User;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Spatie\Permission\Models\Role;
-use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
 class ExamBuilderUITest extends TestCase
@@ -15,43 +17,45 @@ class ExamBuilderUITest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        
-        $this->app->make(\Spatie\Permission\PermissionRegistrar::class)->forgetCachedPermissions();
-
-        // Create roles and permissions
-        $roleAdmin = Role::firstOrCreate(['name' => 'super_admin']);
-
-        Permission::firstOrCreate(['name' => 'exams.view']);
-        Permission::firstOrCreate(['name' => 'exams.create']);
-
-        $roleAdmin->givePermissionTo(Permission::all());
+        $this->seed(RolePermissionSeeder::class);
     }
 
-    public function test_admin_can_access_exam_builder()
+    private function createGuruUser(): User
     {
         $user = User::factory()->create();
-        $user->assignRole('super_admin');
+        $user->assignRole('guru');
+        Teacher::create([
+            'user_id' => $user->id,
+            'nip' => (string) random_int(100000, 999999),
+            'status' => 'active',
+        ]);
+
+        return $user;
+    }
+
+    public function test_guru_can_access_exam_builder(): void
+    {
+        $user = $this->createGuruUser();
 
         $response = $this->actingAs($user)->get('/exams/create');
 
         $response->assertStatus(200);
         $response->assertSee('Buat Ujian Baru (Exam Builder)');
-        $response->assertSee('x-data="examBuilder()"', false); // Verify AlpineJS
+        $response->assertSee('x-data="examBuilder"', false);
     }
 
-    public function test_exam_builder_wizard_returns_json_on_post()
+    public function test_exam_builder_wizard_returns_json_on_post(): void
     {
-        $user = User::factory()->create();
-        $user->assignRole('super_admin');
+        $user = $this->createGuruUser();
+        $subject = Subject::factory()->create();
 
-        $subject = \App\Models\Subject::factory()->create();
-
-        // Step 1: Submit Basic Info via JSON (simulating fetch in Alpine)
         $response = $this->actingAs($user)->postJson('/exams', [
             'title' => 'Ujian Akhir Semester',
             'code' => 'UAS-2026',
             'subject_id' => $subject->id,
             'duration' => 120,
+            'start_at' => now()->addHour()->toDateTimeString(),
+            'end_at' => now()->addHours(3)->toDateTimeString(),
             'random_question' => true,
             'random_option' => true,
         ]);
@@ -61,22 +65,18 @@ class ExamBuilderUITest extends TestCase
         $response->assertJsonStructure(['message', 'exam' => ['id', 'code']]);
     }
 
-    public function test_admin_can_update_draft_exam()
+    public function test_guru_can_update_draft_exam(): void
     {
-        $user = User::factory()->create();
-        $user->assignRole('super_admin');
+        $user = $this->createGuruUser();
+        $subject = Subject::factory()->create();
 
-        Permission::firstOrCreate(['name' => 'exams.update']);
-        $user->roles->first()->givePermissionTo('exams.update');
-
-        $subject = \App\Models\Subject::factory()->create();
-        $exam = \App\Models\Exam::create([
+        $exam = Exam::create([
             'title' => 'Ujian Awal',
             'code' => 'UAS-2026-A',
             'subject_id' => $subject->id,
             'duration' => 120,
             'status' => 'DRAFT',
-            'created_by' => $user->id
+            'created_by' => $user->id,
         ]);
 
         $response = $this->actingAs($user)->putJson("/exams/{$exam->id}", [
@@ -84,6 +84,8 @@ class ExamBuilderUITest extends TestCase
             'code' => 'UAS-2026-A',
             'subject_id' => $subject->id,
             'duration' => 90,
+            'start_at' => now()->addHour()->toDateTimeString(),
+            'end_at' => now()->addHours(3)->toDateTimeString(),
             'random_question' => true,
             'random_option' => true,
         ]);
@@ -93,29 +95,25 @@ class ExamBuilderUITest extends TestCase
         $this->assertEquals(90, $exam->fresh()->duration);
     }
 
-    public function test_cannot_update_questions_if_not_draft()
+    public function test_cannot_update_questions_if_not_draft(): void
     {
-        $user = User::factory()->create();
-        $user->assignRole('super_admin');
+        $user = $this->createGuruUser();
+        $subject = Subject::factory()->create();
 
-        Permission::firstOrCreate(['name' => 'exams.update']);
-        $user->roles->first()->givePermissionTo('exams.update');
-
-        $subject = \App\Models\Subject::factory()->create();
-        $exam = \App\Models\Exam::create([
+        $exam = Exam::create([
             'title' => 'Ujian Aktif',
             'code' => 'UAS-2026-B',
             'subject_id' => $subject->id,
             'duration' => 120,
-            'status' => 'OPEN',
-            'created_by' => $user->id
+            'status' => 'PUBLISHED',
+            'created_by' => $user->id,
         ]);
 
         $response = $this->actingAs($user)->putJson("/exams/{$exam->id}/questions", [
-            'questions' => []
+            'questions' => [],
         ]);
 
         $response->assertStatus(403);
-        $response->assertSee('Soal tidak dapat diubah karena ujian sudah bukan draft');
+        $response->assertSee('Soal tidak dapat diubah karena ujian sudah berjalan atau dipublikasikan.');
     }
 }

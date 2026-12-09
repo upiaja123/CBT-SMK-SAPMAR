@@ -49,7 +49,7 @@
                                     </div>
                                     
                                     <div class="prose max-w-none text-gray-800 text-sm mb-4">
-                                        {!! $version->content !!}
+                                        {!! \App\Support\HtmlSanitizer::clean($version->content) !!}
                                     </div>
 
                                     @if($version->options->count() > 0)
@@ -66,7 +66,7 @@
                                                             @endif
                                                         </span>
                                                         <span class="{{ $option->is_correct ? 'font-medium text-gray-900' : 'text-gray-600' }} block prose">
-                                                            {!! $option->content !!} 
+                                                            {!! \App\Support\HtmlSanitizer::clean($option->content) !!} 
                                                             @if($option->weight > 0)
                                                                 <span class="text-xs text-gray-400 ml-1">({{ $option->weight }}%)</span>
                                                             @endif

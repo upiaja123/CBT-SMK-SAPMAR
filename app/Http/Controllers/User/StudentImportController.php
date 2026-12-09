@@ -28,6 +28,7 @@ class StudentImportController extends Controller
             'school_class_id' => ['required', 'exists:school_classes,id'],
         ]);
 
+        $maxRows = (int) config('security.bulk_limits.max_student_import_rows', 500);
         $file = $request->file('file');
         $rows = [];
 
@@ -38,6 +39,12 @@ class StudentImportController extends Controller
                 $header = array_map(fn($h) => strtolower(trim($h)), $header);
                 
                 while (($data = fgetcsv($handle, 1000, ',')) !== false) {
+                    if (count($rows) >= $maxRows) {
+                        fclose($handle);
+                        return back()->withErrors([
+                            'file' => "Jumlah baris impor melebihi batas keamanan maksimum ({$maxRows} siswa per unggahan).",
+                        ]);
+                    }
                     if (count($header) === count($data)) {
                         $rows[] = array_combine($header, $data);
                     }
@@ -47,6 +54,20 @@ class StudentImportController extends Controller
         }
 
         $result = $importService->import($rows, (int) $request->school_class_id);
+
+        \App\Models\AuditLog::record(
+            'students.bulk_imported',
+            null,
+            null,
+            [
+                'school_class_id' => (int) $request->school_class_id,
+                'submitted_rows' => count($rows),
+                'imported_count' => $result['imported_count'],
+                'error_count' => count($result['errors']),
+            ],
+            empty($result['errors']) ? 'success' : 'warning',
+            'Impor massal data siswa'
+        );
 
         if (!empty($result['errors'])) {
             return redirect()->route('users.students.index')

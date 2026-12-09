@@ -31,15 +31,19 @@ class RegisteredUserController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        if (app()->isDownForMaintenance()) {
+            return redirect()->route('login')
+                ->with('error', 'Sistem sedang dalam mode perbaikan. Pendaftaran akun baru ditutup sementara.');
+        }
+
         $request->validate([
             'name' => ['required', 'string', 'max:255'],
             'username' => ['required', 'string', 'max:255', 'unique:'.User::class],
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', 'unique:'.User::class],
             'password' => ['required', 'confirmed', Rules\Password::defaults()],
-            'role' => ['required', 'in:siswa,guru,proktor'],
+            'role' => ['nullable', 'in:siswa'],
             'school_class_id' => ['nullable', 'exists:school_classes,id'],
             'nisn' => ['nullable', 'string', 'max:20', 'unique:students,nisn'],
-            'nip' => ['nullable', 'string', 'max:30', 'unique:teachers,nip'],
         ]);
 
         $user = \Illuminate\Support\Facades\DB::transaction(function () use ($request) {
@@ -48,31 +52,25 @@ class RegisteredUserController extends Controller
                 'username' => $request->username,
                 'email' => $request->email,
                 'password' => Hash::make($request->password),
-                'status' => 'active',
+                'status' => 'inactive',
             ]);
 
-            $user->assignRole($request->role);
+            $user->assignRole('siswa');
 
-            if ($request->role === 'siswa') {
-                \App\Models\Student::create([
-                    'user_id' => $user->id,
-                    'school_class_id' => $request->school_class_id,
-                    'nisn' => $request->nisn,
-                ]);
-            } elseif ($request->role === 'guru') {
-                \App\Models\Teacher::create([
-                    'user_id' => $user->id,
-                    'nip' => $request->nip,
-                ]);
-            }
+            \App\Models\Student::create([
+                'user_id' => $user->id,
+                'school_class_id' => $request->school_class_id,
+                'nisn' => $request->nisn,
+                'status' => 'inactive',
+            ]);
 
             return $user;
         });
 
         event(new Registered($user));
 
-        Auth::login($user);
-
-        return redirect(route('dashboard', absolute: false));
+        return redirect()->route('login')->with('status',
+            'Akun Anda berhasil didaftarkan! Silakan tunggu verifikasi dan aktivasi dari administrator.'
+        );
     }
 }

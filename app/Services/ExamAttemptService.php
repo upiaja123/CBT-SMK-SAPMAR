@@ -222,13 +222,22 @@ class ExamAttemptService
                     throw new \InvalidArgumentException('Opsi jawaban tidak valid.');
                 }
             }
-        } elseif ($snapshot->question_type === 'complex_multiple_choice') {
+        } elseif ($snapshot->question_type === 'complex_multiple_choice' || $snapshot->question_type === 'multiple_correct') {
             if (!is_array($answerData) || !isset($answerData['option_ids']) || !is_array($answerData['option_ids'])) {
                 throw new \InvalidArgumentException('Format jawaban tidak valid untuk multiple correct.');
             }
 
-            $validCount = $snapshot->optionSnapshots()->whereIn('id', $answerData['option_ids'])->count();
-            if ($validCount !== count($answerData['option_ids'])) {
+            $normalizedIds = collect($answerData['option_ids'])
+                ->filter(fn ($id) => is_numeric($id))
+                ->map(fn ($id) => (int) $id)
+                ->values();
+
+            if ($normalizedIds->count() !== count($answerData['option_ids']) || $normalizedIds->unique()->count() !== $normalizedIds->count()) {
+                throw new \InvalidArgumentException('Terdapat opsi jawaban duplikat atau tidak valid.');
+            }
+
+            $validCount = $snapshot->optionSnapshots()->whereIn('id', $normalizedIds->all())->count();
+            if ($validCount !== $normalizedIds->count()) {
                 throw new \InvalidArgumentException('Beberapa opsi jawaban tidak valid.');
             }
         } elseif ($snapshot->question_type === 'essay' || $snapshot->question_type === 'short_answer') {
@@ -238,6 +247,23 @@ class ExamAttemptService
         } elseif ($snapshot->question_type === 'matching') {
             if (!is_array($answerData) || !isset($answerData['pairs']) || !is_array($answerData['pairs'])) {
                 throw new \InvalidArgumentException('Format jawaban tidak valid untuk pencocokan.');
+            }
+
+            $expectedPairs = $snapshot->scoring_metadata['pairs'] ?? null;
+            if (is_array($expectedPairs) && count($answerData['pairs']) > count($expectedPairs)) {
+                throw new \InvalidArgumentException('Jumlah pasangan jawaban melebihi batas soal.');
+            }
+
+            $seenLeft = [];
+            foreach ($answerData['pairs'] as $pair) {
+                if (!is_array($pair) || !isset($pair['left'], $pair['right']) || !is_scalar($pair['left']) || !is_scalar($pair['right'])) {
+                    throw new \InvalidArgumentException('Format pasangan jawaban tidak valid.');
+                }
+                $leftKey = (string) $pair['left'];
+                if (isset($seenLeft[$leftKey])) {
+                    throw new \InvalidArgumentException('Pasangan jawaban tidak boleh memiliki duplikasi sisi kiri.');
+                }
+                $seenLeft[$leftKey] = true;
             }
         }
     }
@@ -333,7 +359,11 @@ class ExamAttemptService
         });
 
         $attempt->refresh();
-        event(new \App\Events\ExamAttemptControlUpdated($attempt, 'extra_time'));
+        try {
+            event(new \App\Events\ExamAttemptControlUpdated($attempt, 'extra_time'));
+        } catch (\Illuminate\Broadcasting\BroadcastException $e) {
+            \Illuminate\Support\Facades\Log::warning('Broadcast failed on addExtraTime: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -368,7 +398,11 @@ class ExamAttemptService
         });
 
         $attempt->refresh();
-        event(new \App\Events\ExamAttemptControlUpdated($attempt, 'lock'));
+        try {
+            event(new \App\Events\ExamAttemptControlUpdated($attempt, 'lock'));
+        } catch (\Illuminate\Broadcasting\BroadcastException $e) {
+            \Illuminate\Support\Facades\Log::warning('Broadcast failed on lockAttempt: ' . $e->getMessage());
+        }
     }
 
     /**
@@ -440,6 +474,37 @@ class ExamAttemptService
             \Illuminate\Support\Facades\Log::warning('Broadcast failed on forceSubmit: ' . $e->getMessage());
         }
     }
+    /**
+     * Proactively finalize any IN_PROGRESS attempts whose deadline has already passed.
+     * Ensures accurate status even when background cron scheduler is not running.
+     */
+    public function finalizeExpiredAttempts(?int $examId = null, ?int $studentId = null): int
+    {
+        $query = ExamAttempt::where('status', 'IN_PROGRESS')
+            ->whereNotNull('deadline_at')
+            ->where('deadline_at', '<=', now());
+
+        if ($examId !== null) {
+            $query->where('exam_id', $examId);
+        }
+
+        if ($studentId !== null) {
+            $query->where('student_id', $studentId);
+        }
+
+        $count = 0;
+        foreach ($query->get() as $expiredAttempt) {
+            try {
+                $this->finalizeAttempt($expiredAttempt, true);
+                $count++;
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning("Auto-finalize failed for attempt {$expiredAttempt->id}: " . $e->getMessage());
+            }
+        }
+
+        return $count;
+    }
+
     public function reopenAttempt(ExamAttempt $attempt, \App\Models\User $actor): void
     {
         if (!in_array($attempt->status, ['SUBMITTED', 'AUTO_SUBMITTED'])) {
@@ -450,11 +515,15 @@ class ExamAttemptService
             $locked = ExamAttempt::where('id', $attempt->id)->lockForUpdate()->first();
             $locked->status = 'IN_PROGRESS';
             $locked->submitted_at = null;
-            $locked->grading_status = 'UNGRADED';
+            $locked->grading_status = 'NOT_GRADED';
             $locked->total_score = 0;
             $locked->locked_at = null;
             $locked->locked_by = null;
             $locked->lock_reason = null;
+            // If deadline already passed, grant a minimum 10-minute grace window so reopened attempt does not instantly re-expire
+            if ($locked->deadline_at && now()->gte($locked->deadline_at)) {
+                $locked->deadline_at = now()->addMinutes(10);
+            }
             $locked->save();
 
             \App\Models\AuditLog::create([

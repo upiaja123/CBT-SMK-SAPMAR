@@ -18,12 +18,18 @@ class AnalyticsController extends Controller
 
     public function index(Request $request)
     {
-        // For Super Admin and Kurikulum, show overall dashboard.
-        // For Teacher, they only see stats for their subjects or exams. 
-        // We will restrict in UI/Query.
-        
+        Gate::authorize('analytics.view');
+
         $filters = $request->only(['academic_year_id', 'subject_id']);
-        
+        $user = $request->user();
+
+        if ($user->hasRole('guru')) {
+            $filters['teacher_user_id'] = $user->id;
+            $filters['teacher_subject_ids'] = $user->teacher
+                ? $user->teacher->subjects()->pluck('subjects.id')->all()
+                : [];
+        }
+
         // Subject analytics
         $subjectAnalytics = $this->analyticsService->getSubjectAnalytics($filters);
 

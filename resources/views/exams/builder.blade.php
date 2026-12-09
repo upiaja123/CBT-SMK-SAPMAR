@@ -77,6 +77,13 @@
                             @endif
                         </div>
                         <div>
+                            <x-input-label for="exam_type" value="Tipe Ujian *" />
+                            <select id="exam_type" x-model="form.exam_type" class="border-gray-300 focus:border-sapta-500 focus:ring-sapta-500 rounded-md shadow-sm block mt-1 w-full">
+                                <option value="ASAS">ASAS (Asesmen Sumatif Akhir Semester)</option>
+                                <option value="ASTS">ASTS (Asesmen Sumatif Tengah Semester)</option>
+                            </select>
+                        </div>
+                        <div>
                             <x-input-label for="grade" value="Target Kelas" />
                             <select id="grade" x-model="form.grade" class="border-gray-300 focus:border-sapta-500 focus:ring-sapta-500 rounded-md shadow-sm block mt-1 w-full">
                                 <option value="">Semua Kelas</option>
@@ -178,29 +185,41 @@
                     <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
                         <!-- Browse Bank (Clickable Cards to open Popup) -->
                         <div class="border border-gray-200 rounded-xl p-4 lg:col-span-1 flex flex-col h-[520px] bg-gray-50/50">
-                            <h4 class="font-semibold text-gray-800 border-b pb-2.5 mb-3 flex items-center justify-between">
+                            <h4 class="font-semibold text-gray-800 border-b pb-2.5 mb-2.5 flex items-center justify-between">
                                 <span>Bank Soal Anda</span>
                                 <span class="text-xs font-normal text-gray-500">Klik untuk pilih soal</span>
                             </h4>
+                            <div class="grid grid-cols-2 gap-2 mb-3">
+                                <input type="text" x-model="bankSearch" placeholder="Cari bank soal..." class="col-span-2 text-xs border-gray-300 rounded-lg focus:ring-sapta-500 focus:border-sapta-500">
+                                <select x-model="bankExamTypeFilter" class="col-span-2 text-xs border-gray-300 rounded-lg focus:ring-sapta-500 focus:border-sapta-500">
+                                    <option value="">Semua Tipe (ASAS & ASTS)</option>
+                                    <option value="ASAS">Tipe ASAS</option>
+                                    <option value="ASTS">Tipe ASTS</option>
+                                </select>
+                            </div>
                             <div class="flex-1 overflow-y-auto space-y-3 pr-1">
                                 @foreach($banks as $bank)
                                     @php
                                         $publishedQuestions = $bank->questions->where('status', 'PUBLISHED');
                                         $publishedVersionIds = $publishedQuestions->pluck('current_version_id')->values()->all();
+                                        $bankTypeBadge = $bank->exam_type_label;
                                     @endphp
-                                    <div x-show="form.subject_id == '' || form.subject_id == {{ $bank->subject_id }}"
+                                    <div x-show="(form.subject_id == '' || form.subject_id == {{ $bank->subject_id }}) && (bankExamTypeFilter === '' || bankExamTypeFilter === '{{ $bankTypeBadge }}') && (bankSearch === '' || {{ json_encode(strtolower($bank->name . ' ' . $bank->subject->name)) }}.includes(bankSearch.toLowerCase()))"
                                          @click="openBankModal({{ $bank->id }})"
                                          class="group border border-gray-200 hover:border-sapta-500 rounded-xl p-4 bg-white shadow-sm hover:shadow-md transition-all cursor-pointer relative">
-                                        <div class="flex items-start justify-between gap-2">
-                                            <h5 class="font-bold text-sm text-gray-900 group-hover:text-sapta-700 transition-colors leading-snug">
-                                                {{ $bank->name }}
-                                            </h5>
+                                        <div class="flex items-center justify-between gap-2 mb-1.5">
+                                            <span class="px-2 py-0.5 text-[10px] font-bold rounded {{ $bankTypeBadge === 'ASAS' ? 'bg-indigo-100 text-indigo-800' : ($bankTypeBadge === 'ASTS' ? 'bg-amber-100 text-amber-800' : 'bg-gray-100 text-gray-700') }}">
+                                                {{ $bankTypeBadge }}
+                                            </span>
                                             <span x-show="countSelectedInBank({{ json_encode($publishedVersionIds) }}) > 0"
                                                   class="shrink-0 px-2 py-0.5 text-[11px] font-bold bg-green-100 text-green-700 rounded-full">
                                                 <span x-text="countSelectedInBank({{ json_encode($publishedVersionIds) }})"></span> Terpilih
                                             </span>
                                         </div>
-                                        <p class="text-xs text-gray-500 mt-1.5">{{ $bank->subject->name }}{{ $bank->grade ? ' • Kelas ' . $bank->grade : '' }}</p>
+                                        <h5 class="font-bold text-sm text-gray-900 group-hover:text-sapta-700 transition-colors leading-snug">
+                                            {{ $bank->name }}
+                                        </h5>
+                                        <p class="text-xs text-gray-500 mt-1">{{ $bank->subject->name }}{{ $bank->grade ? ' • Kelas ' . $bank->grade : '' }}</p>
                                         
                                         <div class="mt-3 pt-2.5 border-t border-gray-100 flex items-center justify-between text-xs">
                                             <span class="text-gray-600 font-medium">
@@ -346,7 +365,7 @@
                                                     @endif
                                                 </div>
                                                 <div class="text-xs sm:text-sm text-gray-800 math-render-area prose prose-sm max-w-none leading-relaxed">
-                                                    {!! $qv->content !!}
+                                                    {!! \App\Support\HtmlSanitizer::clean($qv->content) !!}
                                                 </div>
                                             </div>
 
@@ -354,7 +373,7 @@
                                                 <button type="button"
                                                         x-show="!isQuestionSelected('{{ $qv->id }}')"
                                                         data-qid="{{ $qv->id }}"
-                                                        data-qlabel="{{ e($qv->content) }}"
+                                                        data-qlabel="{{ e(\App\Support\HtmlSanitizer::clean($qv->content)) }}"
                                                         @click="addQuestionToExam($event.currentTarget.dataset.qid, $event.currentTarget.dataset.qlabel)"
                                                         class="inline-flex items-center gap-1 px-3 py-1.5 bg-sapta-600 hover:bg-sapta-700 text-white text-xs font-semibold rounded-lg shadow-xs transition">
                                                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
@@ -432,8 +451,8 @@
                                 <dd class="mt-1 text-sm text-gray-900 font-bold" x-text="form.title || '-'"></dd>
                             </div>
                             <div class="sm:col-span-1">
-                                <dt class="text-sm font-medium text-gray-500">Kode Ujian</dt>
-                                <dd class="mt-1 text-sm text-gray-900 font-bold" x-text="form.code || '-'"></dd>
+                                <dt class="text-sm font-medium text-gray-500">Kode & Tipe Ujian</dt>
+                                <dd class="mt-1 text-sm text-gray-900 font-bold"><span x-text="form.code || '-'"></span> <span class="ml-2 px-2 py-0.5 text-xs rounded bg-indigo-100 text-indigo-800" x-text="form.exam_type || 'ASAS'"></span></dd>
                             </div>
                             <div class="sm:col-span-1">
                                 <dt class="text-sm font-medium text-gray-500">Durasi</dt>
@@ -496,6 +515,7 @@
                 title: '',
                 code: '',
                 subject_id: '',
+                exam_type: 'ASAS',
                 description: '',
                 grade: '',
                 duration: 90,
@@ -512,6 +532,7 @@
                 defaultForm.title = existingExam.title;
                 defaultForm.code = existingExam.code;
                 defaultForm.subject_id = existingExam.subject_id;
+                defaultForm.exam_type = existingExam.exam_type || 'ASAS';
                 defaultForm.description = existingExam.description || '';
                 defaultForm.grade = existingExam.grade || '';
                 defaultForm.duration = existingExam.duration;
@@ -553,6 +574,8 @@
                 ],
                 currentStep: 1,
                 activeBankId: null,
+                bankSearch: '',
+                bankExamTypeFilter: '',
                 studentSearch: '',
                 isSubmitting: false,
                 errorMessage: '',

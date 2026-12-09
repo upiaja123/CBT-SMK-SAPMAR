@@ -60,7 +60,7 @@
                 <div class="p-6 md:p-8">
                     <!-- Question Content -->
                     <div class="prose max-w-none text-gray-900 text-lg mb-4 math-render-area">
-                        {!! $question->currentVersion->content !!}
+                        {!! \App\Support\HtmlSanitizer::clean($question->currentVersion->content) !!}
                     </div>
 
                     <!-- Question Media -->
@@ -94,7 +94,7 @@
                                             <input type="radio" name="preview_answer" class="focus:ring-sapta-500 h-5 w-5 text-sapta-600 border-gray-300">
                                         </div>
                                         <div class="ml-3 text-sm w-full">
-                                            <span class="text-gray-900 text-base block prose math-render-area">{!! $option->content !!}</span>
+                                            <span class="text-gray-900 text-base block prose math-render-area">{!! \App\Support\HtmlSanitizer::clean($option->content) !!}</span>
                                             
                                             <!-- Teacher Info: Show correct answer -->
                                             @if($option->is_correct)
@@ -116,7 +116,7 @@
                                             <input type="checkbox" name="preview_answer[]" class="focus:ring-sapta-500 h-5 w-5 text-sapta-600 border-gray-300 rounded">
                                         </div>
                                         <div class="ml-3 text-sm w-full">
-                                            <span class="text-gray-900 text-base block prose math-render-area">{!! $option->content !!}</span>
+                                            <span class="text-gray-900 text-base block prose math-render-area">{!! \App\Support\HtmlSanitizer::clean($option->content) !!}</span>
                                             @if($option->is_correct)
                                                 <div class="mt-1 text-xs text-green-600 font-semibold flex items-center">
                                                     <svg class="w-3 h-3 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
@@ -143,8 +143,8 @@
                                 $rightItems = [];
                                 if($question->currentVersion->scoring_metadata && isset($question->currentVersion->scoring_metadata['pairs'])) {
                                     foreach($question->currentVersion->scoring_metadata['pairs'] as $pair) {
-                                        $leftItems[] = $pair['left'];
-                                        $rightItems[] = $pair['right'];
+                                        $leftItems[] = \App\Support\HtmlSanitizer::clean((string) ($pair['left'] ?? ''));
+                                        $rightItems[] = \App\Support\HtmlSanitizer::clean((string) ($pair['right'] ?? ''));
                                     }
                                     shuffle($rightItems);
                                 }

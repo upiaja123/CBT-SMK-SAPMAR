@@ -6,6 +6,7 @@ use App\Models\Exam;
 use App\Models\ExamAttempt;
 use App\Models\Student;
 use App\Models\User;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -13,52 +14,54 @@ class StudentResultTest extends TestCase
 {
     use RefreshDatabase;
 
-    protected $studentUser;
-    protected $student;
-    protected $teacherUser;
-    protected $exam;
+    protected User $studentUser;
+    protected Student $student;
+    protected User $teacherUser;
+    protected Exam $exam;
 
     protected function setUp(): void
     {
         parent::setUp();
-        $this->seed(\Database\Seeders\RolePermissionSeeder::class);
-        
+        $this->seed(RolePermissionSeeder::class);
+
         $this->teacherUser = User::factory()->create();
         $this->teacherUser->assignRole('guru');
 
         $this->studentUser = User::factory()->create();
         $this->studentUser->assignRole('siswa');
-        
+
         $this->student = Student::factory()->create([
             'user_id' => $this->studentUser->id,
         ]);
 
         $this->exam = Exam::factory()->create([
             'created_by' => $this->teacherUser->id,
-            'status' => 'OPEN',
+            'status' => 'PUBLISHED',
+            'results_published_at' => null,
         ]);
-        
+
         $this->exam->participants()->create([
-            'student_id' => $this->student->id
+            'student_id' => $this->student->id,
         ]);
     }
 
-    public function test_student_cannot_view_result_of_unsubmitted_attempt()
+    public function test_student_cannot_view_result_of_unsubmitted_attempt(): void
     {
+        $this->exam->update(['results_published_at' => now()]);
+
         $attempt = ExamAttempt::factory()->create([
             'exam_id' => $this->exam->id,
             'student_id' => $this->student->id,
             'status' => 'IN_PROGRESS',
-            'grading_status' => 'NOT_GRADED'
+            'grading_status' => 'NOT_GRADED',
         ]);
 
-        $response = $this->actingAs($this->studentUser)
-            ->get(route('exams.attempts.result', [$this->exam->id, $attempt->id]));
-
-        $response->assertStatus(403);
+        $this->actingAs($this->studentUser)
+            ->get(route('exams.attempts.result', [$this->exam->id, $attempt->id]))
+            ->assertStatus(403);
     }
 
-    public function test_student_views_waiting_manual_message_if_not_final()
+    public function test_student_cannot_view_result_before_teacher_publishes_results(): void
     {
         $attempt = ExamAttempt::factory()->create([
             'exam_id' => $this->exam->id,
@@ -69,16 +72,15 @@ class StudentResultTest extends TestCase
             'max_total_score' => 1000,
         ]);
 
-        $response = $this->actingAs($this->studentUser)
-            ->get(route('exams.attempts.result', [$this->exam->id, $attempt->id]));
-
-        $response->assertStatus(200);
-        $response->assertSee('Menunggu Penilaian Guru');
-        $response->assertDontSee('999'); // Score is hidden
+        $this->actingAs($this->studentUser)
+            ->get(route('exams.attempts.result', [$this->exam->id, $attempt->id]))
+            ->assertStatus(403);
     }
 
-    public function test_student_views_final_score_if_final()
+    public function test_student_views_final_score_if_published(): void
     {
+        $this->exam->update(['results_published_at' => now()]);
+
         $attempt = ExamAttempt::factory()->create([
             'exam_id' => $this->exam->id,
             'student_id' => $this->student->id,
@@ -95,33 +97,36 @@ class StudentResultTest extends TestCase
         $response->assertSee('Nilai Akhir Anda');
         $response->assertSee('85.5');
         $response->assertSee('100');
-        $response->assertSee('86%'); // 85.5 rounds to 86 in number_format(..., 0)
+        $response->assertSee('86%');
     }
 
-    public function test_student_cannot_view_other_student_result()
+    public function test_student_cannot_view_other_student_result(): void
     {
+        $this->exam->update(['results_published_at' => now()]);
+
         $otherStudentUser = User::factory()->create();
         $otherStudentUser->assignRole('siswa');
-        
+
         $otherStudent = Student::factory()->create([
             'user_id' => $otherStudentUser->id,
         ]);
 
         $attempt = ExamAttempt::factory()->create([
             'exam_id' => $this->exam->id,
-            'student_id' => $otherStudent->id, // Belongs to other student
+            'student_id' => $otherStudent->id,
             'status' => 'SUBMITTED',
-            'grading_status' => 'FINAL'
+            'grading_status' => 'FINAL',
         ]);
 
-        $response = $this->actingAs($this->studentUser) // Act as current student
-            ->get(route('exams.attempts.result', [$this->exam->id, $attempt->id]));
-
-        $response->assertStatus(403);
+        $this->actingAs($this->studentUser)
+            ->get(route('exams.attempts.result', [$this->exam->id, $attempt->id]))
+            ->assertStatus(403);
     }
 
-    public function test_result_view_creates_audit_log()
+    public function test_result_view_creates_audit_log(): void
     {
+        $this->exam->update(['results_published_at' => now()]);
+
         $attempt = ExamAttempt::factory()->create([
             'exam_id' => $this->exam->id,
             'student_id' => $this->student->id,
@@ -130,12 +135,13 @@ class StudentResultTest extends TestCase
         ]);
 
         $this->actingAs($this->studentUser)
-            ->get(route('exams.attempts.result', [$this->exam->id, $attempt->id]));
+            ->get(route('exams.attempts.result', [$this->exam->id, $attempt->id]))
+            ->assertOk();
 
         $this->assertDatabaseHas('audit_logs', [
             'user_id' => $this->studentUser->id,
             'action' => 'exam_result_viewed',
-            'auditable_type' => 'App\Models\ExamAttempt',
+            'auditable_type' => ExamAttempt::class,
             'auditable_id' => $attempt->id,
         ]);
     }

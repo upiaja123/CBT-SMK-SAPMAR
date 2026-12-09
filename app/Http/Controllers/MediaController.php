@@ -19,11 +19,25 @@ class MediaController extends Controller
         $request->validate([
             'file' => 'required|file|mimes:jpg,jpeg,png,gif,mp3,wav,mp4,webm|max:10240', // max 10MB
             'mediable_id' => 'nullable|integer',
-            'mediable_type' => 'nullable|string',
+            'mediable_type' => [
+                'nullable',
+                'string',
+                'in:' . \App\Models\Question::class . ',' . \App\Models\QuestionVersion::class,
+            ],
         ]);
 
+        if ($request->filled('mediable_id') && $request->filled('mediable_type')) {
+            $targetQuestion = $request->mediable_type === \App\Models\Question::class
+                ? \App\Models\Question::findOrFail($request->mediable_id)
+                : \App\Models\QuestionVersion::with('question')->findOrFail($request->mediable_id)->question;
+
+            abort_if(!$targetQuestion, 404, 'Soal tidak ditemukan.');
+            $this->authorize('update', $targetQuestion);
+        }
+
         $file = $request->file('file');
-        $fileName = Str::uuid() . '.' . $file->getClientOriginalExtension();
+        $safeExtension = $file->extension() ?: strtolower(pathinfo($file->getClientOriginalName(), PATHINFO_EXTENSION));
+        $fileName = Str::uuid() . '.' . $safeExtension;
         
         // Store in a private directory inside storage/app
         $path = $file->storeAs('media', $fileName);

@@ -54,10 +54,17 @@ class SocialAuthController extends Controller
             }
 
             Auth::login($user, true);
+            request()->session()->regenerate();
+
+            $device = app(\App\Services\DeviceSecurityService::class)->resolveOrRegisterDevice(request(), $user);
+            request()->attributes->set('current_device', $device);
+
             $user->update([
                 'last_login_at' => now(),
                 'last_login_ip' => request()->ip(),
             ]);
+
+            \App\Models\AuditLog::record('auth.login_google', $user);
 
             $response = redirect()->intended(route('dashboard'));
 

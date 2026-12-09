@@ -74,7 +74,7 @@
                         @endif
                     </div>
 
-                    @if(!is_null($exam->results_published_at) || auth()->user()->hasRole('super_admin') || auth()->user()->hasRole('guru'))
+                    @if(auth()->user()->hasAnyRole(['super_admin', 'guru']) || (!is_null($exam->results_published_at) && $exam->review_summary))
                         <div class="mb-8">
                             <h4 class="text-lg font-bold text-gray-900 mb-4 border-b pb-2">Detail Jawaban {{ auth()->user()->hasRole('siswa') ? 'Anda' : $attempt->student->user->name }}</h4>
                             <div class="space-y-6">
@@ -82,7 +82,7 @@
                                     @php
                                         $answer = $snapshot->participantAnswer;
                                         $isCorrect = $answer ? $answer->is_correct : false;
-                                        $score = $answer ? $answer->score : 0;
+                                        $score = $answer ? ($answer->awarded_score ?? 0) : 0;
                                         $max = $snapshot->weight ?? 1;
                                     @endphp
                                     <div class="bg-white border {{ $isCorrect ? 'border-green-300' : 'border-red-300' }} rounded-lg p-5 shadow-sm">
@@ -92,8 +92,8 @@
                                                 {{ $isCorrect ? 'BENAR' : 'SALAH' }} ({{ $score }} / {{ $max }} Poin)
                                             </span>
                                         </div>
-                                        <div class="prose max-w-none text-sm text-gray-800 mb-4 border-b border-gray-100 pb-4">
-                                            {!! $snapshot->content !!}
+                                        <div class="prose max-w-none text-sm text-gray-800 mb-4 border-b border-gray-100 pb-4 math-render-area">
+                                            {!! \App\Support\HtmlSanitizer::clean($snapshot->content) !!}
                                         </div>
                                         <div>
                                             <p class="text-xs font-semibold text-gray-500 uppercase mb-2">Jawaban {{ auth()->user()->hasRole('siswa') ? 'Anda' : 'Siswa' }}:</p>
@@ -117,7 +117,7 @@
                                                                     <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
                                                                 @endif
                                                             </div>
-                                                            <div class="text-sm {!! $isKey ? 'font-bold' : '' !!}">{!! $option->content !!}</div>
+                                                            <div class="text-sm math-render-area {!! $isKey ? 'font-bold' : '' !!}">{!! \App\Support\HtmlSanitizer::clean($option->content) !!}</div>
                                                             @if($isKey)
                                                                 <span class="ml-auto text-xs text-blue-600 font-bold bg-blue-100 px-2 py-0.5 rounded">KUNCI</span>
                                                             @endif
@@ -133,6 +133,10 @@
                                     </div>
                                 @endforeach
                             </div>
+                        </div>
+                    @elseif(!is_null($exam->results_published_at) && !$exam->review_summary && auth()->user()->hasRole('siswa'))
+                        <div class="mb-8 bg-gray-50 border border-gray-200 rounded-lg p-5 text-center text-sm text-gray-600">
+                            Pembahasan soal dan kunci jawaban tidak ditampilkan sesuai pengaturan ujian ini.
                         </div>
                     @endif
 

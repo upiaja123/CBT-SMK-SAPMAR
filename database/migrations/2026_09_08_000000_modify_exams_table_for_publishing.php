@@ -14,8 +14,14 @@ return new class extends Migration
             $table->dateTime('results_published_at')->nullable()->after('status');
         });
 
-        // Modify the status enum using DB raw query to avoid Doctrine DBAL requirement
-        DB::statement("ALTER TABLE exams MODIFY COLUMN status ENUM('DRAFT', 'REVIEW', 'SCHEDULED', 'OPEN', 'ENDED', 'GRADED', 'ARCHIVED', 'PUBLISHED') DEFAULT 'DRAFT'");
+        // Modify the status enum using DB raw query on MySQL, or portable string change on SQLite
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement("ALTER TABLE exams MODIFY COLUMN status ENUM('DRAFT', 'REVIEW', 'SCHEDULED', 'OPEN', 'ENDED', 'GRADED', 'ARCHIVED', 'PUBLISHED') DEFAULT 'DRAFT'");
+        } else {
+            Schema::table('exams', function (Blueprint $table) {
+                $table->string('status', 30)->default('DRAFT')->change();
+            });
+        }
         
         // Let's also add susulan_end_at to exam_participants
         Schema::table('exam_participants', function (Blueprint $table) {

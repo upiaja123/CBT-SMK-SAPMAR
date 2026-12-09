@@ -20,7 +20,7 @@ class ExamMonitoringController extends Controller
     {
         $user = $request->user();
 
-        if ($user->hasRole('super_admin') || $user->hasRole('kurikulum')) {
+        if ($user->hasRole('super_admin')) {
             $exams = Exam::whereIn('status', ['PUBLISHED', 'ACTIVE', 'PAUSED'])
                 ->with(['subject'])->latest()->get();
 
@@ -31,23 +31,41 @@ class ExamMonitoringController extends Controller
                 ->whereIn('status', ['PUBLISHED', 'ACTIVE', 'PAUSED'])
                 ->with(['subject'])->latest()->get();
 
-        } elseif ($user->hasRole('guru')) {
-            $exams = Exam::where('created_by', $user->id)
-                ->whereIn('status', ['PUBLISHED', 'ACTIVE', 'PAUSED'])
-                ->with(['subject'])->latest()->get();
-
         } else {
-            abort(403, 'Anda tidak memiliki akses monitoring.');
+            abort(403, 'Hanya Admin dan Proktor yang memiliki akses monitoring.');
         }
 
         $exams->each(function ($exam) {
+            $this->attemptService->finalizeExpiredAttempts($exam->id);
             $exam->active_count  = $exam->attempts()->where('status', 'IN_PROGRESS')->count();
             $exam->total_count   = $exam->attempts()->count();
             $exam->alert_count   = IntegrityEvent::whereHas('attempt', fn($q) => $q->where('exam_id', $exam->id))->count();
             $exam->locked_count  = $exam->attempts()->whereNotNull('locked_at')->where('status', 'IN_PROGRESS')->count();
         });
 
-        return view('exams.monitoring.list', compact('exams'));
+        if ($request->filled('search')) {
+            $s = mb_strtolower(trim((string) $request->search));
+            $exams = $exams->filter(fn ($e) => str_contains(mb_strtolower($e->title . ' ' . $e->code), $s))->values();
+        }
+        if ($request->filled('exam_type')) {
+            $t = strtoupper((string) $request->exam_type);
+            $exams = $exams->filter(fn ($e) => $e->exam_type_label === $t)->values();
+        }
+        if ($request->filled('subject_id')) {
+            $exams = $exams->where('subject_id', (int) $request->subject_id)->values();
+        }
+        if ($request->filled('phase')) {
+            $exams = $exams->filter(fn ($e) => match ($request->phase) {
+                'ongoing' => $e->dynamic_status === 'ONGOING',
+                'scheduled' => $e->dynamic_status === 'SCHEDULED',
+                'ended' => in_array($e->dynamic_status, ['ENDED', 'PAUSED'], true),
+                default => true,
+            })->values();
+        }
+
+        $subjects = \App\Models\Subject::whereIn('id', $exams->pluck('subject_id')->unique())->orderBy('name')->get();
+
+        return view('exams.monitoring.list', compact('exams', 'subjects'));
     }
 
     public function index(Request $request, Exam $exam)
@@ -55,6 +73,8 @@ class ExamMonitoringController extends Controller
         if ($request->user()->cannot('monitor', $exam)) {
             abort(403);
         }
+
+        $this->attemptService->finalizeExpiredAttempts($exam->id);
 
         if (! $request->wantsJson()) {
             return view('exams.monitoring.index', compact('exam'));
@@ -65,26 +85,31 @@ class ExamMonitoringController extends Controller
             $query->latest('server_received_at')->limit(1);
         }])
         ->where('exam_id', $exam->id)
+        ->orderBy('id', 'asc')
         ->get();
 
         $data = $attempts->map(function ($attempt) {
             return [
                 'id' => $attempt->id,
                 'student_id' => $attempt->student_id,
-                'student_name' => $attempt->student->user->name,
+                'student_name' => $attempt->student?->user?->name ?? 'Siswa',
+                'student_nis' => $attempt->student?->nis ?? '-',
                 'status' => $attempt->status,
                 'connection_status' => $attempt->connection_status, // via accessor
                 'last_seen_at' => $attempt->last_seen_at ? $attempt->last_seen_at->toIso8601String() : null,
                 'last_integrity_event' => $attempt->integrityEvents->first(),
                 'integrity_event_count' => $attempt->integrityEvents()->count(),
                 'is_locked' => $attempt->is_locked,
+                'lock_reason' => $attempt->lock_reason,
                 'deadline_at' => $attempt->deadline_at ? $attempt->deadline_at->toIso8601String() : null,
+                'submitted_at' => $attempt->submitted_at ? $attempt->submitted_at->toIso8601String() : null,
             ];
         });
 
         return response()->json([
-            'exam'     => ['id' => $exam->id, 'title' => $exam->title, 'status' => $exam->status],
-            'attempts' => $data,
+            'exam'       => ['id' => $exam->id, 'title' => $exam->title, 'status' => $exam->status],
+            'server_now' => now()->toIso8601String(),
+            'attempts'   => $data,
         ]);
     }
 
