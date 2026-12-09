@@ -4,6 +4,29 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @property int $id
+ * @property int $exam_id
+ * @property int $student_id
+ * @property string $status
+ * @property int $attempt_number
+ * @property \Illuminate\Support\Carbon|null $started_at
+ * @property \Illuminate\Support\Carbon|null $submitted_at
+ * @property \Illuminate\Support\Carbon|null $deadline_at
+ * @property array|null $metadata
+ * @property string|null $grading_status
+ * @property float|null $total_score
+ * @property float|null $max_total_score
+ * @property \Illuminate\Support\Carbon|null $graded_at
+ * @property \Illuminate\Support\Carbon|null $last_seen_at
+ * @property \Illuminate\Support\Carbon|null $locked_at
+ * @property int|null $locked_by
+ * @property string|null $lock_reason
+ * @property string|null $review_status
+ * @property-read bool $is_locked
+ * @property-read string $connection_status
+ * @property-read int|null $integrity_events_count
+ */
 class ExamAttempt extends Model
 {
     use \Illuminate\Database\Eloquent\Factories\HasFactory;

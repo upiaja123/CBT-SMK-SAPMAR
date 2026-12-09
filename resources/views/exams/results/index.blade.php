@@ -98,7 +98,7 @@
                                     <tr>
                                         <td class="px-6 py-4 whitespace-nowrap">
                                             <div class="text-sm font-medium text-gray-900">{{ $attempt->student?->user?->name ?? 'Siswa Terhapus' }}</div>
-                                            <div class="text-sm text-gray-500">{{ $attempt->student?->nis ?? '-' }} &bull; {{ $attempt->student?->schoolClass?->name ?? '-' }}</div>
+                                            <div class="text-xs text-gray-500">{{ $attempt->student?->schoolClass?->name ?? '-' }}</div>
                                         </td>
                                         <td class="px-6 py-4 whitespace-nowrap">
                                             @if($attempt->status === 'SUBMITTED')

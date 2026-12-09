@@ -69,7 +69,7 @@ class MonitoringAndExamFlowBugfixTest extends TestCase
         );
 
         // JSON polling / Refresh endpoint must return attempts & server_now
-        $jsonResponse = $this->actingAs($admin)->getJson(route('exams.monitoring.index', $exam, ['_t' => time()]));
+        $jsonResponse = $this->actingAs($admin)->getJson(route('exams.monitoring.index', ['exam' => $exam, '_t' => time()]));
         $jsonResponse->assertOk()
             ->assertJsonStructure([
                 'attempts' => [
@@ -377,7 +377,7 @@ class MonitoringAndExamFlowBugfixTest extends TestCase
             'last_seen_at' => now(),
         ]);
 
-        \App\Models\DeviceSession::create([
+        $oldSession = \App\Models\DeviceSession::create([
             'user_id' => $siswaUser->id,
             'user_device_id' => $device->id,
             'session_id_hash' => hash('sha256', 'first-active-session-id'),
@@ -386,22 +386,16 @@ class MonitoringAndExamFlowBugfixTest extends TestCase
             'last_active_at' => now(),
         ]);
 
-        auth()->logout();
+        \Illuminate\Support\Facades\Auth::guard('web')->logout();
 
+        // Single Active Session: logging in from another browser/incognito (e.g. after closing tab without logout)
+        // succeeds and immediately revokes the previous session so only 1 session stays active at a time.
         $secondLogin = $this->post('/login', [
             'login' => 'siswa_single_1',
             'password' => 'SecretPass123!',
         ]);
-        $secondLogin->assertSessionHasErrors('login');
-        $this->assertGuest();
-
-        // After active session is revoked (logout), user can log in again
-        \App\Models\DeviceSession::where('user_id', $siswaUser->id)->update(['revoked_at' => now()]);
-        $relogin = $this->post('/login', [
-            'login' => 'siswa_single_1',
-            'password' => 'SecretPass123!',
-        ]);
-        $relogin->assertRedirect(route('dashboard'));
+        $secondLogin->assertRedirect(route('dashboard'));
         $this->assertAuthenticatedAs($siswaUser);
+        $this->assertNotNull($oldSession->fresh()->revoked_at);
     }
 }

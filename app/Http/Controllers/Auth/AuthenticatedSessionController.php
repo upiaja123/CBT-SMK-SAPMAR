@@ -34,49 +34,48 @@ class AuthenticatedSessionController extends Controller
             Auth::guard('web')->logout();
             $request->session()->invalidate();
             $request->session()->regenerateToken();
-            
+
             return redirect()->route('login')->withErrors([
                 'login' => 'Sistem sedang dalam mode perbaikan (Maintenance). Hanya administrator yang dapat masuk saat ini.',
             ]);
         }
 
-        // Single Active Session Enforcement: block login if another active session exists for this account
-        $lifetimeMinutes = max(1, (int) config('session.lifetime', 120));
-        $cutoff = now()->subMinutes($lifetimeMinutes);
+        // Single Active Session Enforcement:
+        // Only 1 active session is allowed per account at a time.
+        // If another active session exists (e.g. from an open tab or a tab closed without logging out),
+        // revoke/terminate the previous session(s) so the user is never locked out after closing a tab,
+        // while immediately kicking out any previous browser/device that was still open.
         $currentSid = $request->hasSession() ? $request->session()->getId() : '';
         $currentSidHash = $currentSid !== '' ? hash('sha256', $currentSid) : '';
+        $revokedCount = 0;
 
-        $hasActiveDeviceSession = \Illuminate\Support\Facades\Schema::hasTable('device_sessions')
-            && \App\Models\DeviceSession::where('user_id', $user->id)
+        if (\Illuminate\Support\Facades\Schema::hasTable('device_sessions')) {
+            $revokedCount += \App\Models\DeviceSession::where('user_id', $user->id)
                 ->whereNull('revoked_at')
-                ->where('last_active_at', '>=', $cutoff)
-                ->when($currentSidHash !== '', fn ($q) => $q->where('session_id_hash', '!=', $currentSidHash))
-                ->exists();
+                ->when($currentSidHash !== '', fn($q) => $q->where('session_id_hash', '!=', $currentSidHash))
+                ->update([
+                    'revoked_at' => now(),
+                    'revoked_by' => $user->id,
+                    'revoke_reason' => 'Akun login dari perangkat atau browser lain',
+                ]);
+        }
 
-        $hasActiveDbSession = config('session.driver') === 'database'
-            && \Illuminate\Support\Facades\DB::table(config('session.table', 'sessions'))
+        if (config('session.driver') === 'database') {
+            $revokedCount += \Illuminate\Support\Facades\DB::table(config('session.table', 'sessions'))
                 ->where('user_id', $user->id)
-                ->where('last_activity', '>=', $cutoff->timestamp)
-                ->when($currentSid !== '', fn ($q) => $q->where('id', '!=', $currentSid))
-                ->exists();
+                ->when($currentSid !== '', fn($q) => $q->where('id', '!=', $currentSid))
+                ->delete();
+        }
 
-        if ($hasActiveDeviceSession || $hasActiveDbSession) {
+        if ($revokedCount > 0) {
             \App\Models\AuditLog::record(
-                'auth.concurrent_login_blocked',
+                'auth.previous_session_revoked',
                 $user,
                 null,
-                ['ip' => $request->ip()],
-                'blocked',
-                'Percobaan login ditolak karena akun masih aktif pada sesi lain'
+                ['ip' => $request->ip(), 'revoked_sessions' => $revokedCount],
+                'success',
+                'Sesi login sebelumnya otomatis dihentikan karena login baru'
             );
-
-            Auth::guard('web')->logout();
-            $request->session()->invalidate();
-            $request->session()->regenerateToken();
-
-            throw \Illuminate\Validation\ValidationException::withMessages([
-                'login' => 'Akun ini sedang digunakan di perangkat atau browser lain. Silakan keluar (logout) dari sesi sebelumnya terlebih dahulu.',
-            ]);
         }
 
         $request->session()->regenerate();

@@ -4,6 +4,28 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 
+/**
+ * @property int $id
+ * @property string $title
+ * @property string $code
+ * @property int $subject_id
+ * @property string|null $description
+ * @property string|null $exam_type
+ * @property string|null $grade
+ * @property int $duration
+ * @property \Illuminate\Support\Carbon|null $start_at
+ * @property \Illuminate\Support\Carbon|null $end_at
+ * @property string|null $token
+ * @property string $status
+ * @property bool $random_question
+ * @property bool $random_option
+ * @property bool $review_summary
+ * @property int $created_by
+ * @property \Illuminate\Support\Carbon|null $results_published_at
+ * @property-read string $dynamic_status
+ * @property-read string $exam_type_label
+ * @property-read bool $is_past_exam
+ */
 class Exam extends Model
 {
     use \Illuminate\Database\Eloquent\Factories\HasFactory;

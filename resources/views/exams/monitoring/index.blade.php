@@ -128,7 +128,7 @@
                                 <tr class="hover:bg-gray-50/50">
                                     <td class="px-5 py-4 whitespace-nowrap">
                                         <div class="text-sm font-semibold text-gray-900" x-text="attempt.student_name"></div>
-                                        <div class="text-xs text-gray-400" x-text="'NIS: ' + (attempt.student_nis || '-')"></div>
+                                        <div class="text-xs text-gray-500" x-text="attempt.student_class || '-'"></div>
                                     </td>
                                     <td class="px-5 py-4 whitespace-nowrap">
                                         <span class="px-2.5 py-1 inline-flex text-xs leading-5 font-semibold rounded-full"
@@ -199,6 +199,7 @@
                                 <div class="flex justify-between items-start">
                                     <div>
                                         <div class="font-bold text-gray-900" x-text="attempt.student_name"></div>
+                                        <div class="text-xs text-gray-500" x-text="attempt.student_class || '-'"></div>
                                         <span class="mt-1 px-2 py-0.5 inline-flex text-xs font-semibold rounded-full"
                                               :class="getStatusBadgeClass(attempt)"
                                               x-text="formatStatus(attempt)"></span>
