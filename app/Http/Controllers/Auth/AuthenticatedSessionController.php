@@ -46,11 +46,12 @@ class AuthenticatedSessionController extends Controller
         $currentSid = $request->hasSession() ? $request->session()->getId() : '';
         $currentSidHash = $currentSid !== '' ? hash('sha256', $currentSid) : '';
 
-        $hasActiveDeviceSession = \App\Models\DeviceSession::where('user_id', $user->id)
-            ->whereNull('revoked_at')
-            ->where('last_active_at', '>=', $cutoff)
-            ->when($currentSidHash !== '', fn ($q) => $q->where('session_id_hash', '!=', $currentSidHash))
-            ->exists();
+        $hasActiveDeviceSession = \Illuminate\Support\Facades\Schema::hasTable('device_sessions')
+            && \App\Models\DeviceSession::where('user_id', $user->id)
+                ->whereNull('revoked_at')
+                ->where('last_active_at', '>=', $cutoff)
+                ->when($currentSidHash !== '', fn ($q) => $q->where('session_id_hash', '!=', $currentSidHash))
+                ->exists();
 
         $hasActiveDbSession = config('session.driver') === 'database'
             && \Illuminate\Support\Facades\DB::table(config('session.table', 'sessions'))
@@ -80,9 +81,11 @@ class AuthenticatedSessionController extends Controller
 
         $request->session()->regenerate();
 
-        // Register/resolve device context before recording login audit
-        $device = app(\App\Services\DeviceSecurityService::class)->resolveOrRegisterDevice($request, $user);
-        $request->attributes->set('current_device', $device);
+        // Register/resolve device context before recording login audit (only if device tables exist)
+        if (\Illuminate\Support\Facades\Schema::hasTable('user_devices')) {
+            $device = app(\App\Services\DeviceSecurityService::class)->resolveOrRegisterDevice($request, $user);
+            $request->attributes->set('current_device', $device);
+        }
 
         // Record login audit & update last_login metadata
         $user->update([
@@ -117,13 +120,15 @@ class AuthenticatedSessionController extends Controller
         if ($user) {
             if ($request->hasSession() && $request->session()->getId()) {
                 $sid = $request->session()->getId();
-                \App\Models\DeviceSession::where('session_id_hash', hash('sha256', $sid))
-                    ->whereNull('revoked_at')
-                    ->update([
-                        'revoked_at' => now(),
-                        'revoked_by' => $user->id,
-                        'revoke_reason' => 'Pengguna melakukan logout',
-                    ]);
+                if (\Illuminate\Support\Facades\Schema::hasTable('device_sessions')) {
+                    \App\Models\DeviceSession::where('session_id_hash', hash('sha256', $sid))
+                        ->whereNull('revoked_at')
+                        ->update([
+                            'revoked_at' => now(),
+                            'revoked_by' => $user->id,
+                            'revoke_reason' => 'Pengguna melakukan logout',
+                        ]);
+                }
 
                 if (config('session.driver') === 'database') {
                     \Illuminate\Support\Facades\DB::table(config('session.table', 'sessions'))

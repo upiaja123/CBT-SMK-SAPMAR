@@ -23,7 +23,7 @@ class AssignRequestIdAndDeviceContext
         $requestId = (string) Str::uuid();
         $request->attributes->set('request_id', $requestId);
 
-        if (Auth::guard('web')->check()) {
+        if (Auth::guard('web')->check() && \Illuminate\Support\Facades\Schema::hasTable('user_devices') && \Illuminate\Support\Facades\Schema::hasTable('device_sessions')) {
             $user = Auth::guard('web')->user();
 
             // 1. Immediately terminate sessions that were revoked on the server
