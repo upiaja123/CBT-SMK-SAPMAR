@@ -31,10 +31,11 @@ class ProfileController extends Controller
 
         if ($request->hasFile('avatar')) {
             if ($user->avatar) {
+                \Illuminate\Support\Facades\Storage::disk('local')->delete($user->avatar);
                 \Illuminate\Support\Facades\Storage::disk('public')->delete($user->avatar);
             }
-            
-            $path = $request->file('avatar')->store('avatars', 'public');
+
+            $path = $request->file('avatar')->store('avatars', 'local');
             $validated['avatar'] = $path;
         } else {
             // Keep the old avatar if a new one is not uploaded
@@ -50,6 +51,33 @@ class ProfileController extends Controller
         $user->save();
 
         return Redirect::route('profile.edit')->with('status', 'profile-updated');
+    }
+
+    /**
+     * Serve user profile avatar cleanly regardless of public/storage symlink.
+     */
+    public function avatar(\App\Models\User $user)
+    {
+        if (! $user->avatar) {
+            return redirect('https://ui-avatars.com/api/?name=' . urlencode($user->name) . '&color=ffffff&background=1e3a5f');
+        }
+
+        $candidates = [
+            \Illuminate\Support\Facades\Storage::disk('local')->path($user->avatar),
+            \Illuminate\Support\Facades\Storage::disk('public')->path($user->avatar),
+            storage_path('app/public/' . ltrim($user->avatar, '/')),
+            storage_path('app/' . ltrim($user->avatar, '/')),
+        ];
+
+        foreach ($candidates as $fullPath) {
+            if (is_file($fullPath) && is_readable($fullPath)) {
+                return response()->file($fullPath, [
+                    'Cache-Control' => 'private, max-age=3600',
+                ]);
+            }
+        }
+
+        return redirect('https://ui-avatars.com/api/?name=' . urlencode($user->name) . '&color=ffffff&background=1e3a5f');
     }
 
     /**

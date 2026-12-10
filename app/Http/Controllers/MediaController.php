@@ -55,7 +55,7 @@ class MediaController extends Controller
         return response()->json([
             'message' => 'Media uploaded successfully',
             'media' => $media,
-            'url' => route('media.show', $media->id)
+            'url' => route('media.show', $media->id, false)
         ]);
     }
 
@@ -66,13 +66,33 @@ class MediaController extends Controller
     {
         $this->authorize('view', $media);
 
-        if (!Storage::exists($media->file_path)) {
+        $fullPath = $this->resolveExistingPath($media->file_path);
+        if (! $fullPath) {
             abort(404, 'File not found');
         }
 
-        return response()->file(Storage::path($media->file_path), [
-            'Content-Type' => $media->mime_type,
+        return response()->file($fullPath, [
+            'Content-Type' => $media->mime_type ?: 'application/octet-stream',
         ]);
+    }
+
+    private function resolveExistingPath(string $relativePath): ?string
+    {
+        $clean = ltrim($relativePath, '/');
+        $candidates = [
+            Storage::disk('local')->path($clean),
+            storage_path('app/' . $clean),
+            storage_path('app/public/' . $clean),
+            Storage::disk('public')->path($clean),
+        ];
+
+        foreach ($candidates as $path) {
+            if (is_file($path) && is_readable($path)) {
+                return $path;
+            }
+        }
+
+        return null;
     }
 
     /**

@@ -94,7 +94,9 @@ class AuthenticatedSessionController extends Controller
 
         \App\Models\AuditLog::record('auth.login', $user);
 
-        $response = redirect()->intended(route('dashboard', absolute: false));
+        $request->session()->forget('url.intended');
+
+        $response = redirect()->to(route('dashboard', absolute: false));
 
         // If system is down, we know the user is super_admin (others were blocked above).
         // Attach the bypass cookie so they don't get 503 on other pages.

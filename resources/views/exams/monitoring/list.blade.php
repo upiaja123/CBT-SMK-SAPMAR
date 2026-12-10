@@ -25,31 +25,31 @@
             </div>
 
             <form method="GET" class="bg-white rounded-2xl border border-gray-200 p-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-                <div class="lg:col-span-2">
+                <div class="lg:col-span-2 min-w-0">
                     <label class="block text-xs font-semibold text-gray-700 mb-1">Cari Ujian</label>
                     <input type="text" name="search" value="{{ request('search') }}" class="w-full text-sm border-gray-300 rounded-xl" placeholder="Judul atau kode ujian...">
                 </div>
-                <div>
-                    <label class="block text-xs font-semibold text-gray-700 mb-1">Tipe</label>
+                <div class="min-w-0">
+                    <label class="block text-xs font-semibold text-gray-700 mb-1">Tipe Ujian</label>
                     <select name="exam_type" class="w-full text-sm border-gray-300 rounded-xl">
                         <option value="">Semua</option>
                         <option value="ASAS" @selected(request('exam_type') === 'ASAS')>ASAS</option>
                         <option value="ASTS" @selected(request('exam_type') === 'ASTS')>ASTS</option>
                     </select>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <label class="block text-xs font-semibold text-gray-700 mb-1">Fase</label>
                     <select name="phase" class="w-full text-sm border-gray-300 rounded-xl">
-                        <option value="">Semua Fase</option>
+                        <option value="">Semua</option>
                         <option value="ongoing" @selected(request('phase') === 'ongoing')>Sedang Berlangsung</option>
                         <option value="scheduled" @selected(request('phase') === 'scheduled')>Terjadwal</option>
                         <option value="ended" @selected(request('phase') === 'ended')>Dijeda / Berakhir</option>
                     </select>
                 </div>
-                <div class="flex gap-2">
-                    <button class="flex-1 px-4 py-2 rounded-xl bg-sapta-900 text-white text-xs font-semibold uppercase">Filter</button>
+                <div class="flex gap-2 shrink-0">
+                    <button class="flex-1 px-4 py-2 rounded-xl bg-sapta-900 text-white text-xs font-semibold uppercase shrink-0">Filter</button>
                     @if(request()->hasAny(['search', 'exam_type', 'phase', 'subject_id']))
-                        <a href="{{ route('exams.monitoring.list') }}" class="px-3 py-2 rounded-xl border border-gray-300 text-xs font-semibold">Reset</a>
+                        <a href="{{ route('exams.monitoring.list') }}" class="px-3 py-2 rounded-xl border border-gray-300 text-xs font-semibold shrink-0">Reset</a>
                     @endif
                 </div>
             </form>

@@ -398,4 +398,40 @@ class MonitoringAndExamFlowBugfixTest extends TestCase
         $this->assertAuthenticatedAs($siswaUser);
         $this->assertNotNull($oldSession->fresh()->revoked_at);
     }
+
+    public function test_profile_avatar_uses_relative_route_and_serves_stored_file(): void
+    {
+        \Illuminate\Support\Facades\Storage::fake('local');
+
+        $user = User::factory()->create([
+            'avatar' => 'avatars/sample-avatar.png',
+            'status' => 'active',
+        ]);
+        \Illuminate\Support\Facades\Storage::disk('local')->put('avatars/sample-avatar.png', 'fake-png-binary');
+
+        $this->assertStringStartsWith('/profile/avatar/' . $user->id, $user->avatar_url);
+
+        $this->actingAs($user)
+            ->get(route('profile.avatar', $user, false))
+            ->assertOk();
+    }
+
+    public function test_login_ignores_cross_role_intended_url_and_lands_on_dashboard(): void
+    {
+        \Spatie\Permission\Models\Role::firstOrCreate(['name' => 'siswa']);
+        $siswa = User::factory()->create([
+            'username' => 'siswa_intended_1',
+            'password' => bcrypt('SecretPass123!'),
+            'status' => 'active',
+        ]);
+        $siswa->assignRole('siswa');
+
+        // Simulate user opening a copied admin link (/security) while logged out, then logging in as siswa
+        $this->withSession(['url.intended' => url('/security')])
+            ->post('/login', [
+                'login' => 'siswa_intended_1',
+                'password' => 'SecretPass123!',
+            ])
+            ->assertRedirect(route('dashboard', absolute: false));
+    }
 }

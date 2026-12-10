@@ -44,69 +44,89 @@
 
             <!-- Compact Filter Bar -->
             <div class="bg-white rounded-xl shadow-xs border border-gray-200 p-4">
-                <form method="GET" action="{{ route('question_banks.index') }}" class="space-y-3">
-                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5">
-                        <input id="search" type="text" name="search" value="{{ request('search') }}"
-                               placeholder="Cari nama bank soal..."
-                               class="lg:col-span-2 w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
-
-                        <select id="subject_id" name="subject_id" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
-                            <option value="">Semua Mapel</option>
-                            @foreach($subjects as $subject)
-                                <option value="{{ $subject->id }}" {{ (string) request('subject_id') === (string) $subject->id ? 'selected' : '' }}>
-                                    {{ $subject->name }}
-                                </option>
-                            @endforeach
-                        </select>
-
-                        <select id="exam_type" name="exam_type" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
-                            <option value="">Semua Tipe</option>
-                            <option value="ASAS" {{ request('exam_type') === 'ASAS' ? 'selected' : '' }}>ASAS</option>
-                            <option value="ASTS" {{ request('exam_type') === 'ASTS' ? 'selected' : '' }}>ASTS</option>
-                            <option value="UMUM" {{ request('exam_type') === 'UMUM' ? 'selected' : '' }}>Lainnya</option>
-                        </select>
-
-                        <select id="grade" name="grade" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
-                            <option value="">Semua Kelas</option>
-                            <option value="X" {{ request('grade') === 'X' ? 'selected' : '' }}>Kelas X</option>
-                            <option value="XI" {{ request('grade') === 'XI' ? 'selected' : '' }}>Kelas XI</option>
-                            <option value="XII" {{ request('grade') === 'XII' ? 'selected' : '' }}>Kelas XII</option>
-                        </select>
-
-                        <select id="year" name="year" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
-                            <option value="">Semua Tahun</option>
-                            @foreach($availableYears as $yr)
-                                <option value="{{ $yr }}" {{ (string) request('year') === (string) $yr ? 'selected' : '' }}>{{ $yr }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-
-                    <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-gray-100">
-                        <div class="flex flex-wrap items-center gap-2">
-                            @if($teachers->isNotEmpty())
-                                <select id="teacher_id" name="teacher_id" class="text-xs border-gray-300 rounded-lg py-1.5">
-                                    <option value="">Semua Guru</option>
-                                    @foreach($teachers as $t)
-                                        <option value="{{ $t->id }}" {{ (string) request('teacher_id') === (string) $t->id ? 'selected' : '' }}>
-                                            {{ $t->user?->name ?? '-' }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                            @endif
-
-                            <button type="button" @click="expandAll(true)" class="text-xs text-sapta-700 hover:underline px-2 py-1">Buka Semua</button>
-                            <span class="text-gray-300">|</span>
-                            <button type="button" @click="expandAll(false)" class="text-xs text-gray-500 hover:underline px-2 py-1">Tutup Semua</button>
+                <form method="GET" action="{{ route('question_banks.index') }}" class="space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
+                        <div class="sm:col-span-2 lg:col-span-1 min-w-0">
+                            <label for="search" class="block text-xs font-semibold text-gray-700 mb-1">Cari Bank Soal</label>
+                            <input id="search" type="text" name="search" value="{{ request('search') }}"
+                                   placeholder="Nama bank soal..."
+                                   class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
                         </div>
 
-                        <div class="flex items-center gap-2">
+                        <div class="min-w-0">
+                            <label for="subject_id" class="block text-xs font-semibold text-gray-700 mb-1">Mata Pelajaran</label>
+                            <select id="subject_id" name="subject_id" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                                <option value="">Semua</option>
+                                @foreach($subjects as $subject)
+                                    <option value="{{ $subject->id }}" {{ (string) request('subject_id') === (string) $subject->id ? 'selected' : '' }}>
+                                        {{ $subject->name }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="min-w-0">
+                            <label for="exam_type" class="block text-xs font-semibold text-gray-700 mb-1">Tipe Ujian</label>
+                            <select id="exam_type" name="exam_type" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                                <option value="">Semua</option>
+                                <option value="ASAS" {{ request('exam_type') === 'ASAS' ? 'selected' : '' }}>ASAS</option>
+                                <option value="ASTS" {{ request('exam_type') === 'ASTS' ? 'selected' : '' }}>ASTS</option>
+                                <option value="UMUM" {{ request('exam_type') === 'UMUM' ? 'selected' : '' }}>Lainnya</option>
+                            </select>
+                        </div>
+
+                        <div class="min-w-0">
+                            <label for="grade" class="block text-xs font-semibold text-gray-700 mb-1">Tingkat</label>
+                            <select id="grade" name="grade" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                                <option value="">Semua</option>
+                                <option value="X" {{ request('grade') === 'X' ? 'selected' : '' }}>Kelas X</option>
+                                <option value="XI" {{ request('grade') === 'XI' ? 'selected' : '' }}>Kelas XI</option>
+                                <option value="XII" {{ request('grade') === 'XII' ? 'selected' : '' }}>Kelas XII</option>
+                            </select>
+                        </div>
+
+                        <div class="min-w-0">
+                            <label for="year" class="block text-xs font-semibold text-gray-700 mb-1">Tahun</label>
+                            <select id="year" name="year" class="w-full text-sm border-gray-300 rounded-lg focus:border-sapta-500 focus:ring-sapta-500">
+                                <option value="">Semua</option>
+                                @foreach($availableYears as $yr)
+                                    <option value="{{ $yr }}" {{ (string) request('year') === (string) $yr ? 'selected' : '' }}>{{ $yr }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-wrap items-end justify-between gap-3 pt-2 border-t border-gray-100">
+                        <div class="flex flex-wrap items-end gap-3">
+                            @if($teachers->isNotEmpty())
+                                <div class="min-w-[180px]">
+                                    <label for="teacher_id" class="block text-xs font-semibold text-gray-700 mb-1">Guru Pembuat</label>
+                                    <select id="teacher_id" name="teacher_id" class="w-full text-xs border-gray-300 rounded-lg py-1.5">
+                                        <option value="">Semua</option>
+                                        @foreach($teachers as $t)
+                                            <option value="{{ $t->id }}" {{ (string) request('teacher_id') === (string) $t->id ? 'selected' : '' }}>
+                                                {{ $t->user?->name ?? '-' }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
+
+                            <div class="flex items-center gap-1 pb-1">
+                                <button type="button" @click="expandAll(true)" class="text-xs text-sapta-700 hover:underline px-2 py-1">Buka Semua</button>
+                                <span class="text-gray-300">|</span>
+                                <button type="button" @click="expandAll(false)" class="text-xs text-gray-500 hover:underline px-2 py-1">Tutup Semua</button>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center gap-2 shrink-0">
                             @if($hasActiveFilter)
-                                <a href="{{ route('question_banks.index') }}" class="px-3 py-1.5 rounded-lg border border-gray-300 text-xs font-semibold text-gray-600 hover:bg-gray-50">
+                                <a href="{{ route('question_banks.index') }}" class="px-3.5 py-2 rounded-lg border border-gray-300 text-xs font-semibold text-gray-700 hover:bg-gray-50 shrink-0">
                                     Reset
                                 </a>
                             @endif
-                            <button type="submit" class="px-4 py-1.5 rounded-lg bg-sapta-900 hover:bg-sapta-800 text-xs font-semibold text-white">
-                                Filter
+                            <button type="submit" class="px-5 py-2 rounded-lg bg-sapta-900 hover:bg-sapta-800 text-xs font-semibold text-white shrink-0">
+                                Terapkan Filter
                             </button>
                         </div>
                     </div>

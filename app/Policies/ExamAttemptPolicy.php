@@ -103,7 +103,7 @@ class ExamAttemptPolicy
         }
 
         if ($user->hasRole('kurikulum')) {
-            return !is_null($examAttempt->exam->results_published_at);
+            return true;
         }
 
         return $user->hasRole('super_admin');

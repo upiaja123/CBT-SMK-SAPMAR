@@ -68,15 +68,15 @@
                         <div class="mb-8 space-y-4">
                             @foreach($question->currentVersion->media as $media)
                                 @if(Str::startsWith($media->mime_type, 'image/'))
-                                    <img src="{{ route('media.show', $media->id) }}" alt="Media" class="max-w-full max-h-80 w-auto object-contain mx-auto rounded-lg shadow-sm border border-gray-200">
+                                    <img src="{{ route('media.show', $media->id, false) }}" alt="Media" class="max-w-full max-h-80 w-auto object-contain mx-auto rounded-lg shadow-sm border border-gray-200">
                                 @elseif(Str::startsWith($media->mime_type, 'audio/'))
                                     <audio controls class="w-full max-w-md mx-auto">
-                                        <source src="{{ route('media.show', $media->id) }}" type="{{ $media->mime_type }}">
+                                        <source src="{{ route('media.show', $media->id, false) }}" type="{{ $media->mime_type }}">
                                         Browser Anda tidak mendukung elemen audio.
                                     </audio>
                                 @elseif(Str::startsWith($media->mime_type, 'video/'))
                                     <video controls class="max-w-full max-h-80 w-auto object-contain mx-auto rounded-lg shadow-sm border border-gray-200">
-                                        <source src="{{ route('media.show', $media->id) }}" type="{{ $media->mime_type }}">
+                                        <source src="{{ route('media.show', $media->id, false) }}" type="{{ $media->mime_type }}">
                                         Browser Anda tidak mendukung elemen video.
                                     </video>
                                 @endif

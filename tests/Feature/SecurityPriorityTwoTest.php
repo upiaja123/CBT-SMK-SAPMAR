@@ -238,13 +238,12 @@ class SecurityPriorityTwoTest extends TestCase
             ->assertSee($assignedExam->title)
             ->assertDontSee($unassignedExam->title);
 
-        // Kurikulum cannot view unpublished results or publish results directly
-        $this->actingAs($kurikulum)->get(route('exams.results.index', $assignedExam))->assertForbidden();
+        // Kurikulum can view results directly without waiting for guru publish, but cannot publish results
+        $this->actingAs($kurikulum)->get(route('exams.results.index', $assignedExam))->assertOk();
         $this->actingAs($kurikulum)->post(route('exams.results.publish', $assignedExam))->assertForbidden();
 
-        // Once guru publishes results (with step-up password confirmation), kurikulum can view results
+        // Guru publishes results so siswa can view them
         $this->actingAs($guru)
-            ->withSession(['auth.password_confirmed_at' => time()])
             ->post(route('exams.results.publish', $assignedExam))
             ->assertRedirect();
         $this->actingAs($kurikulum)->get(route('exams.results.index', $assignedExam->fresh()))->assertOk();

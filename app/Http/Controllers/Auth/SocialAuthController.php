@@ -66,7 +66,9 @@ class SocialAuthController extends Controller
 
             \App\Models\AuditLog::record('auth.login_google', $user);
 
-            $response = redirect()->intended(route('dashboard'));
+            request()->session()->forget('url.intended');
+
+            $response = redirect()->to(route('dashboard', absolute: false));
 
             // If system is down, attach bypass cookie so superadmin doesn't get 503
             if (app()->isDownForMaintenance()) {

@@ -111,7 +111,7 @@ class ExamPolicy
         }
 
         if ($user->hasRole('kurikulum')) {
-            return $user->hasPermissionTo('exams.monitor') && !is_null($exam->results_published_at);
+            return $user->hasPermissionTo('exams.monitor');
         }
 
         return $user->hasRole('super_admin');

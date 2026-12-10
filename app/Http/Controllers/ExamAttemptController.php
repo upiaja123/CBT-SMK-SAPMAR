@@ -108,7 +108,7 @@ class ExamAttemptController extends Controller
                 'media' => $q->originalVersion ? $q->originalVersion->media->map(function ($m) {
                     return [
                         'id' => $m->id,
-                        'url' => route('media.show', $m->id),
+                        'url' => route('media.show', $m->id, false),
                         'mime_type' => $m->mime_type,
                     ];
                 }) : [],
@@ -120,7 +120,7 @@ class ExamAttemptController extends Controller
                         'media' => $opt->originalOption && $opt->originalOption->media ? $opt->originalOption->media->map(function ($m) {
                             return [
                                 'id' => $m->id,
-                                'url' => route('media.show', $m->id),
+                                'url' => route('media.show', $m->id, false),
                                 'mime_type' => $m->mime_type,
                             ];
                         }) : [],

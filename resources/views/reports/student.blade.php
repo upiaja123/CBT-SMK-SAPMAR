@@ -11,27 +11,33 @@
         <div class="max-w-7xl mx-auto sm:px-6 lg:px-8">
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-2xl border border-gray-200">
                 <div class="p-6 text-gray-900 space-y-5">
-                    <form method="GET" action="{{ route('reports.index') }}" class="grid grid-cols-1 sm:grid-cols-4 gap-3 items-end bg-gray-50 p-4 rounded-xl border border-gray-200">
-                        <div class="sm:col-span-2">
-                            <label class="block text-xs font-semibold text-gray-700 mb-1">Cari Nama Ujian</label>
-                            <input type="text" name="search" value="{{ request('search') }}" placeholder="Ketik judul ujian..." class="w-full text-sm border-gray-300 rounded-xl">
+                    <form method="GET" action="{{ route('reports.index') }}" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end bg-gray-50 p-4 rounded-xl border border-gray-200">
+                        <div class="lg:col-span-2 min-w-0">
+                            <label for="st_rep_search" class="block text-xs font-semibold text-gray-700 mb-1">Cari Nama Ujian</label>
+                            <input id="st_rep_search" type="text" name="search" value="{{ request('search') }}" placeholder="Ketik judul ujian..." class="w-full text-sm border-gray-300 rounded-xl">
                         </div>
-                        <div>
-                            <label class="block text-xs font-semibold text-gray-700 mb-1">Tipe Ujian</label>
-                            <select name="exam_type" class="w-full text-sm border-gray-300 rounded-xl">
-                                <option value="">Semua (ASAS &amp; ASTS)</option>
+                        <div class="min-w-0">
+                            <label for="st_rep_type" class="block text-xs font-semibold text-gray-700 mb-1">Tipe Ujian</label>
+                            <select id="st_rep_type" name="exam_type" class="w-full text-sm border-gray-300 rounded-xl">
+                                <option value="">Semua</option>
                                 <option value="ASAS" @selected(request('exam_type') === 'ASAS')>ASAS</option>
                                 <option value="ASTS" @selected(request('exam_type') === 'ASTS')>ASTS</option>
                             </select>
                         </div>
-                        <div class="flex gap-2">
-                            <select name="subject_id" class="flex-1 text-sm border-gray-300 rounded-xl">
-                                <option value="">Semua Mapel</option>
+                        <div class="min-w-0">
+                            <label for="st_rep_subj" class="block text-xs font-semibold text-gray-700 mb-1">Mata Pelajaran</label>
+                            <select id="st_rep_subj" name="subject_id" class="w-full text-sm border-gray-300 rounded-xl">
+                                <option value="">Semua</option>
                                 @foreach(($subjects ?? collect()) as $subj)
                                     <option value="{{ $subj->id }}" @selected((string) request('subject_id') === (string) $subj->id)>{{ $subj->name }}</option>
                                 @endforeach
                             </select>
-                            <button type="submit" class="px-4 py-2 rounded-xl bg-sapta-900 text-white text-xs font-semibold">Filter</button>
+                        </div>
+                        <div class="flex items-center gap-2 shrink-0">
+                            <button type="submit" class="flex-1 px-4 py-2 rounded-xl bg-sapta-900 text-white text-xs font-semibold shrink-0">Filter</button>
+                            @if(request()->hasAny(['search', 'exam_type', 'subject_id']))
+                                <a href="{{ route('reports.index') }}" class="px-3 py-2 rounded-xl border border-gray-300 text-xs font-semibold text-gray-700 shrink-0">Reset</a>
+                            @endif
                         </div>
                     </form>
 
